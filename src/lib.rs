@@ -1,5 +1,6 @@
 pub mod db;
 mod fingerprint;
+mod marketplace;
 mod migrations;
 pub mod model;
 
@@ -94,6 +95,7 @@ async fn with_db<T: Send + 'static>(
 pub fn app(db: Database) -> Router {
     let store = Arc::new(Mutex::new(db));
     start_retention(&store);
+    let marketplace = marketplace::Marketplace::new(store.clone());
     let limits = Arc::new(AdmissionLimits {
         uploads: Semaphore::new(MAX_REQUESTS_PER_CLASS),
         reads: Semaphore::new(MAX_REQUESTS_PER_CLASS),
@@ -107,6 +109,13 @@ pub fn app(db: Database) -> Router {
         .route("/data", post(ingest))
         .route("/api/v1/aggregate", get(aggregate))
         .route("/api/v1/apps", get(apps))
+        .route(
+            "/api/marketplace",
+            get(marketplace::status)
+                .post(marketplace::connect)
+                .delete(marketplace::disconnect),
+        )
+        .layer(axum::Extension(marketplace))
         .layer(DefaultBodyLimit::max(model::MAX_REPORT_BYTES))
         // Axum runs the last-added layer first. Authorization and admission must
         // happen before body extraction; the upload deadline lives in ingest().
@@ -143,12 +152,24 @@ fn start_retention(store: &Store) {
 
 async fn admit(request: Request, next: Next, limits: Arc<AdmissionLimits>) -> Response {
     let is_upload = request.method() == axum::http::Method::POST && request.uri().path() == "/data";
-    if is_upload {
-        if let Err(error) = require(request.headers(), "submit") {
+    let marketplace_write = request.uri().path() == "/api/marketplace"
+        && matches!(
+            *request.method(),
+            axum::http::Method::POST | axum::http::Method::DELETE
+        );
+    if is_upload || marketplace_write {
+        if let Err(error) = require(
+            request.headers(),
+            if is_upload {
+                "submit"
+            } else {
+                "manageMarketplace"
+            },
+        ) {
             return error.into_response();
         }
     }
-    if is_upload {
+    if is_upload || (marketplace_write && request.method() == axum::http::Method::POST) {
         // Reject browser "simple" request types before reading any body. The
         // bridge supplies this header from WebSession/ApiSession mimeType.
         let is_json = request

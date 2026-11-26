@@ -5,7 +5,7 @@ const pkgdef :Spk.PackageDefinition = (
   id = "svws4vdv5z39494rcfhv3rh62c2mu7009tq58h78r4augskgq7nh",
   manifest = (
     appTitle = (defaultText = "Sandstorm Stats"),
-    appVersion = 2,
+    appVersion = 4,
     appMarketingVersion = (defaultText = "0.1.1"),
     actions = [(nounPhrase = (defaultText = "stats collector"), command = .command)],
     continueCommand = .command,
@@ -35,20 +35,21 @@ const pkgdef :Spk.PackageDefinition = (
       # Append only: these indexes are persisted in existing capability grants.
       permissions = [
         (name = "read", title = (defaultText = "Read aggregates"), description = (defaultText = "View aggregate activity and app usage")),
-        (name = "submit", title = (defaultText = "Submit reports"), description = (defaultText = "Add activity reports"))
+        (name = "submit", title = (defaultText = "Submit reports"), description = (defaultText = "Add activity reports")),
+        (name = "manageMarketplace", title = (defaultText = "Manage marketplace"), description = (defaultText = "Connect or disconnect the app name source"))
       ],
       roles = [
-        (title = (defaultText = "Reader"), permissions = [true, false], verbPhrase = (defaultText = "can read aggregates"), default = true),
-        (title = (defaultText = "Reporter"), permissions = [false, true], verbPhrase = (defaultText = "can submit reports"))
+        (title = (defaultText = "Reader"), permissions = [true, false, false], verbPhrase = (defaultText = "can read aggregates"), default = true),
+        (title = (defaultText = "Reporter"), permissions = [false, true, false], verbPhrase = (defaultText = "can submit reports"))
       ]
     ),
     powerboxApis = [
       (name = "aggregates-v1", path = "/api/v1/",
        displayInfo = (title = (defaultText = "Stats aggregates"), verbPhrase = (defaultText = "can read aggregates")),
-       tag = (canonicalUrl = "https://sandstorm.io/stats/aggregate/v1"), permissions = [true, false]),
+       tag = (canonicalUrl = "https://sandstorm.io/stats/aggregate/v1"), permissions = [true, false, false]),
       (name = "reporter-v1", path = "/",
        displayInfo = (title = (defaultText = "Stats reporter"), verbPhrase = (defaultText = "can submit reports")),
-       tag = (canonicalUrl = "https://sandstorm.io/stats/report/v1"), permissions = [false, true])
+       tag = (canonicalUrl = "https://sandstorm.io/stats/report/v1"), permissions = [false, true, false])
     ]
   )
 );

@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Value};
 
 pub struct Database {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 #[derive(Debug)]
@@ -33,6 +33,7 @@ impl std::error::Error for Error {
         }
     }
 }
+
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IngestResult {
@@ -40,6 +41,7 @@ pub struct IngestResult {
     pub duplicate: bool,
     pub generated_request_id: bool,
 }
+
 #[derive(Debug, serde::Serialize)]
 pub struct ReconcileResult {
     pub from: NaiveDate,
@@ -48,6 +50,7 @@ pub struct ReconcileResult {
     pub rebuilt: bool,
     pub differences: std::collections::BTreeMap<String, i64>,
 }
+
 pub const PRUNE_BATCH: usize = 256;
 
 impl From<rusqlite::Error> for Error {
@@ -424,7 +427,13 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         let truncated = apps.len() > 1000;
         apps.truncate(1000);
-        Ok(json!({"version":1,"window":window,"date":date,"apps":apps,"truncated":truncated}))
+        let names = self.marketplace_names()?;
+        for app in &mut apps {
+            if let Some(name) = app["appId"].as_str().and_then(|id| names.get(id)) {
+                app["name"] = json!(name);
+            }
+        }
+        Ok(json!({"version":1,"window":window,"date":date,"apps":apps,"truncated":truncated,"namesResolved":!names.is_empty()}))
     }
 }
 

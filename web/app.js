@@ -62,7 +62,9 @@ async function loadApps() {
     const data=await api(`api/v1/apps?${new URLSearchParams({window:$('window').value,date:$('app-date').value})}`);
     if(ticket!==appsNumber)return;
     for(const a of data.apps) {
-      const row=document.createElement('tr'); cell(row,a.appId,'app-id');
+      const name=a.name || (data.namesResolved?'Private Package':null);
+      const row=document.createElement('tr'); cell(row,name || a.appId,name?'app-name':'app-id');
+      if(name) { const id=document.createElement('small');id.textContent=a.appId;row.firstChild.append(id); }
       for(const key of ['grains','owners','sharedUsers','appDemoUsers','deleted','demoed','reports']) cell(row,format(a[key]));
       $('app-rows').append(row);
     }
@@ -139,6 +141,52 @@ window.addEventListener('resize',drawChart);
 $('metric').onchange=drawChart;$('app-date').onchange=loadApps;
 api('api/access').then(access=>{
   $('reporter-connection').hidden=!access.submit;$('reader-connection').hidden=!access.read;
-  if(access.read){$('dashboard').hidden=false;load();}
+  if(access.read){$('dashboard').hidden=false;load();marketplaceStatus().catch(error=>{$('marketplace-status').textContent=error.message;});}
   else {$('status').textContent=access.submit?'Reporter access. You can submit reports; reading statistics requires reader access.':'No stats permissions.';}
 }).catch(error=>{$('status').textContent=error.message;$('status').className='error';});
+
+// Generated from integration/powerbox.capnp marketplaceQuery.
+const marketplaceQuery = 'EA5QAQEAABEBF1EEAQH/x80lxnnjecgAQAMxCSIBAAH/aHR0cHM6Ly8DYXBwLWluZGV4LnNhbmRzdG9ybS5pby9hB3Bwcw==';
+let marketplaceConnected = false, marketplaceRpc;
+async function marketplaceStatus() {
+  const state = await api('api/marketplace');
+  marketplaceConnected = state.connected;
+  $('marketplace-toggle').hidden = !state.canManage;
+  $('marketplace-toggle').textContent = state.connected ? 'disconnect marketplace' : 'resolve app ids from marketplace';
+}
+async function changeMarketplace(method, body) {
+  const response = await fetch('api/marketplace', {method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!response.ok) {
+    let message = 'Marketplace connection failed';
+    try {message=(await response.json()).error || message;} catch (_) {}
+    throw new Error(message);
+  }
+}
+$('marketplace-toggle').onclick = async () => {
+  $('marketplace-status').textContent='';
+  $('marketplace-toggle').disabled=true;
+  if(marketplaceConnected) {
+    try {await changeMarketplace('DELETE');await marketplaceStatus();await loadApps();}
+    catch(error) {$('marketplace-status').textContent=error.message;}
+    finally {$('marketplace-toggle').disabled=false;}
+  } else {
+    marketplaceRpc=`marketplace-${Date.now()}-${++rpcSequence}`;
+    window.parent.postMessage({powerboxRequest:{rpcId:marketplaceRpc,query:[marketplaceQuery],saveLabel:{defaultText:'Marketplace app names'}}},'*');
+  }
+};
+window.addEventListener('message', async event => {
+  if(event.source!==window.parent || !marketplaceRpc || event.data?.rpcId!==marketplaceRpc)return;
+  marketplaceRpc=undefined;
+  try {
+    if(event.data.error)throw new Error(String(event.data.error));
+    if(event.data.token) {
+      $('marketplace-status').textContent='Resolving app names…';
+      await changeMarketplace('POST',{requestToken:event.data.token});
+      $('marketplace-status').textContent='';
+    }
+  } catch(error) {$('marketplace-status').textContent=error.message;}
+  finally {
+    try {await marketplaceStatus();await loadApps();} catch(error) {$('marketplace-status').textContent=error.message;}
+    $('marketplace-toggle').disabled=false;
+  }
+});

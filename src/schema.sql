@@ -1,4 +1,4 @@
--- Database schema version 2. Times are Unix milliseconds; report_day is UTC.
+-- Report tables (unchanged in schema version 3). Times are Unix milliseconds; report_day is UTC.
 -- Keep the ledger indefinitely even when its raw payload expires.
 CREATE TABLE reports (
     id INTEGER PRIMARY KEY,

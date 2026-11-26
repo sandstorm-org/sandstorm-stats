@@ -2,17 +2,18 @@ use crate::db::{create_rollups, parse_report, store_report, Error};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, TransactionBehavior};
 
-pub const VERSION: i64 = 2;
+pub const VERSION: i64 = 3;
 
 pub fn migrate(conn: &mut Connection, version: i64) -> Result<(), Error> {
     if version == VERSION {
         return Ok(());
     }
-    if version == 1 {
+    if version == 1 || version == 2 {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
             "DROP INDEX IF EXISTS reports_received_at; DROP INDEX IF EXISTS reports_server_day;",
         )?;
+        tx.execute_batch(include_str!("marketplace.sql"))?;
         tx.pragma_update(None, "user_version", VERSION)?;
         tx.commit()?;
         return Ok(());
@@ -34,6 +35,7 @@ pub fn migrate(conn: &mut Connection, version: i64) -> Result<(), Error> {
         )?;
     }
     tx.execute_batch(include_str!("schema.sql"))?;
+    tx.execute_batch(include_str!("marketplace.sql"))?;
     create_rollups(&tx, "")?;
     if legacy {
         {

@@ -49,6 +49,12 @@ async function verify(page) {
   assert.deepEqual((await call(reporter.token,'/api/access')).value,{read:false,submit:true});
   assert.deepEqual((await call(none.token,'/api/access')).value,{read:false,submit:false});
   assert.deepEqual((await call(defaultRole.token,'/api/access')).value,{read:true,submit:false});
+  for (const connection of [reader,reporter,none]) {
+    for (const method of ['POST','DELETE']) {
+      assert.equal((await call(connection.token,'/api/marketplace',{method,body:method==='POST'?{requestToken:'invalid'}:undefined,
+        headers:{'X-Sandstorm-Permissions':'read, submit, manageMarketplace'}})).status,403);
+    }
+  }
   for (const path of readPaths) {
     assert.equal((await call(reader.token,path)).status,200);
     assert.equal((await call(reader.token,path,{method:'HEAD'})).status,200);

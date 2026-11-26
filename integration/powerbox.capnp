@@ -10,3 +10,7 @@ const reporterQuery :Powerbox.PowerboxDescriptor = (
   tags = [(id = 0xc879e379c625cdc7, value = .reporterTag)]
 );
 const reporterTag :ApiSession.PowerboxTag = (canonicalUrl = "https://sandstorm.io/stats/report/v1");
+const marketplaceQuery :Powerbox.PowerboxDescriptor = (
+  tags = [(id = 0xc879e379c625cdc7, value = .marketplaceTag)]
+);
+const marketplaceTag :ApiSession.PowerboxTag = (canonicalUrl = "https://app-index.sandstorm.io/apps");

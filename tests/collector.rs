@@ -549,7 +549,7 @@ fn cleanup_is_explicit_and_bounded_and_migration_removes_unused_indexes() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
         "CREATE INDEX reports_received_at ON reports(received_at);
-        CREATE INDEX reports_server_day ON reports(server_id,report_day); PRAGMA user_version=1;",
+        CREATE INDEX reports_server_day ON reports(server_id,report_day); DROP TABLE marketplace; PRAGMA user_version=1;",
     )
     .unwrap();
     let mut db = Database::open(path.to_str().unwrap()).unwrap();
@@ -607,6 +607,41 @@ fn stricter_new_app_ids_do_not_break_previously_accepted_reports() {
     assert!(db.reconcile(date(), date(), false).unwrap().matches);
     r.request_id = Some("new-control".into());
     assert!(matches!(db.ingest(r), Err(Error::Invalid(_))));
+    drop(db);
+    drop(conn);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn marketplace_migration_and_names_preserve_report_identity() {
+    let path = std::env::temp_dir().join(format!(
+        "stats-marketplace-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let mut db = Database::open(path.to_str().unwrap()).unwrap();
+    db.ingest(report(Some("marketplace-migration"))).unwrap();
+    let original = db.apps("daily", date()).unwrap();
+    drop(db);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TABLE marketplace; PRAGMA user_version=2;")
+        .unwrap();
+    let db = Database::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(db.apps("daily", date()).unwrap(), original);
+    conn.execute(
+        "INSERT INTO marketplace(id,cap,names) VALUES(1,'secret',?1)",
+        [json!({"app-a":"Example App"}).to_string()],
+    )
+    .unwrap();
+    let named = db.apps("daily", date()).unwrap();
+    assert_eq!(named["apps"][0]["appId"], "app-a");
+    assert_eq!(named["apps"][0]["name"], "Example App");
+    assert_eq!(named["apps"][0]["grains"], 7);
+    assert!(named["apps"][1].get("name").is_none());
+    drop(db);
+    let db = Database::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(db.apps("daily", date()).unwrap(), named);
+    conn.execute("DELETE FROM marketplace", []).unwrap();
+    assert_eq!(db.apps("daily", date()).unwrap(), original);
     drop(db);
     drop(conn);
     std::fs::remove_file(path).unwrap();
