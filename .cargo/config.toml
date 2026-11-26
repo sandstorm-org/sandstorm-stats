@@ -1,0 +1,3 @@
+[build]
+# Keep compiler concurrency low, including when running Cargo directly.
+jobs = 1

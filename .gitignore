@@ -1,0 +1,8 @@
+.codex/skills/sandstorm-app-author/
+.claude/skills/sandstorm-app-author/
+/target/
+*.spk
+*.sqlite*
+.sandstorm/box.local.toml
+.sandstorm/.generated/
+/diagnostics/

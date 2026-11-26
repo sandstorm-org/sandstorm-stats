@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sandstorm Stats</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<main>
+<header><div><span class="eyebrow">SANDSTORM</span><h1>Stats</h1></div><button id="connections-toggle" aria-expanded="false" aria-controls="connections">Connect</button></header>
+<p id="status" role="status">Loading…</p>
+<section id="connections" hidden class="panel">
+<h2>Connections</h2>
+<div id="reporter-connection" hidden><h3>Submit reports</h3><p>Write-only access. Send a JSON report to <code>/data</code>. Reuse its requestId when retrying.</p><button id="reporter-token">Create reporter token</button></div>
+<div id="reader-connection" hidden><h3>Read aggregates</h3><p>Read-only access to daily totals and app usage. Other Sandstorm apps can select this grain in the Powerbox.</p><button id="reader-token">Create reader token</button></div>
+<iframe id="token-frame" title="Sandstorm API connection" hidden></iframe>
+<p id="connection-status" role="status"></p>
+</section>
+<div id="dashboard" hidden>
+<div class="filters"><label>Activity window<select id="window"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="forever">Lifetime</option></select></label><label>History<select id="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="366">1 year</option></select></label><button id="refresh">Refresh</button><a id="download" download="sandstorm-stats.json">Download JSON</a></div>
+<div class="summary-heading"><h2 id="snapshot-title">Latest report day</h2><span id="snapshot-date"></span></div>
+<div class="cards" id="cards"></div>
+<p class="note" id="server-coverage"></p>
+<p class="note">Totals sum reports received for each UTC date. Reporting servers counts distinct server IDs per day, regardless of activity window. Activity totals are not distinct people. Missing dates are gaps; the current day may be incomplete.</p>
+<section class="panel"><div class="section-heading"><h2>Activity</h2><label class="compact">Metric<select id="metric"><option value="activeUsers">Active users</option><option value="activeGrains">Active grains</option><option value="reports">Reports received</option><option value="reportingServers">Reporting servers</option><option value="demoUsers">Demo users</option><option value="appDemoUsers">App demo users</option></select></label></div><div id="chart"></div><details><summary>Daily values</summary><div class="table-scroll"><table><thead><tr><th>Date (UTC)</th><th>Reports</th><th>Reporting servers</th><th>Without server ID</th><th>Active users</th><th>Active grains</th><th>Demo users</th><th>App demo users</th></tr></thead><tbody id="daily-rows"></tbody></table></div></details></section>
+<section class="panel"><div class="section-heading"><h2>App usage</h2><label class="compact">Report date<input id="app-date" type="date"></label></div><p class="note">App IDs are reported by Sandstorm. Owners and shared users can overlap across apps.</p><div class="table-scroll"><table><thead><tr><th>App ID</th><th>Grains</th><th>Owners</th><th>Shared users</th><th>App demo users</th><th>Deleted grains</th><th>Demoed grains</th><th>Reports</th></tr></thead><tbody id="app-rows"></tbody></table></div><p id="apps-status" role="status"></p></section>
+</div>
+</main>
+</body></html>
