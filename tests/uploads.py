@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='stats-uploads-', dir='/var/tmp') as dir
     def slow(permission):
         s = socket.create_connection(('127.0.0.1', 8000), timeout=15)
         s.sendall(('POST /data HTTP/1.1\r\nHost: localhost\r\nX-Sandstorm-Permissions: ' + permission +
-                   '\r\nContent-Length: 100\r\n\r\n{').encode())
+                   '\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{').encode())
         sockets.append(s)
         return s
     def status(s):
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='stats-uploads-', dir='/var/tmp') as dir
             assert status(s) == 408
         # Slots have been released. A new complete report reaches validation.
         c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=2)
-        c.request('POST', '/data', body='{}', headers={'X-Sandstorm-Permissions':'submit'})
+        c.request('POST', '/data', body='{}', headers={'X-Sandstorm-Permissions':'submit', 'Content-Type':'application/json'})
         r = c.getresponse(); r.read(); assert r.status == 400; c.close()
         print('Early authorization, independent read slots, upload timeout, and slot release: passed')
     finally:

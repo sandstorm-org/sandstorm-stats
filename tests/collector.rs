@@ -195,6 +195,7 @@ async fn request(
                 .method(method)
                 .uri(path)
                 .header("X-Sandstorm-Permissions", permissions)
+                .header("Content-Type", "application/json")
                 .body(Body::from(body))
                 .unwrap(),
         )
@@ -209,6 +210,68 @@ async fn request(
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
 }
+#[tokio::test]
+async fn ingestion_rejects_browser_simple_content_types() {
+    let router = app(Database::open(":memory:").unwrap());
+    for content_type in [
+        None,
+        Some("text/plain"),
+        Some("application/x-www-form-urlencoded"),
+        Some("multipart/form-data; boundary=x"),
+        Some("application/jsonp"),
+    ] {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/data")
+            .header("X-Sandstorm-Permissions", "submit");
+        if let Some(value) = content_type {
+            request = request.header("Content-Type", value);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(Body::from(
+                        serde_json::to_string(&report(Some("csrf"))).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    }
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/data")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/data")
+                .header("X-Sandstorm-Permissions", "submit")
+                .header("Content-Type", "application/json; charset=utf-8")
+                .body(Body::from(
+                    serde_json::to_string(&report(Some("csrf"))).unwrap(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+}
+
 #[tokio::test]
 async fn permissions_are_enforced_on_both_read_and_write_paths() {
     let router = app(Database::open(":memory:").unwrap());

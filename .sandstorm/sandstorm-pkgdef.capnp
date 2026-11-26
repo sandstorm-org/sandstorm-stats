@@ -5,7 +5,7 @@ const pkgdef :Spk.PackageDefinition = (
   id = "svws4vdv5z39494rcfhv3rh62c2mu7009tq58h78r4augskgq7nh",
   manifest = (
     appTitle = (defaultText = "Sandstorm Stats"),
-    appVersion = 1,
+    appVersion = 2,
     appMarketingVersion = (defaultText = "0.1.1"),
     actions = [(nounPhrase = (defaultText = "stats collector"), command = .command)],
     continueCommand = .command,

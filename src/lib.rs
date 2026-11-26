@@ -19,6 +19,7 @@ use std::{sync::Arc, time::Duration as StdDuration};
 use tokio::sync::{Mutex, Semaphore};
 
 type Store = Arc<Mutex<Database>>;
+
 const MAX_REQUESTS_PER_CLASS: usize = 16;
 const UPLOAD_TIMEOUT: StdDuration = StdDuration::from_secs(10);
 const RETENTION_INTERVAL: StdDuration = StdDuration::from_secs(3600);
@@ -27,7 +28,10 @@ struct AdmissionLimits {
     uploads: Semaphore,
     reads: Semaphore,
 }
+
 type Result<T> = std::result::Result<T, ApiError>;
+
+#[derive(Debug)]
 pub struct ApiError(StatusCode, String);
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
@@ -59,6 +63,7 @@ fn allowed(headers: &HeaderMap, permission: &str) -> bool {
         .and_then(|v| v.to_str().ok())
         .is_some_and(|p| p.split(',').any(|s| s.trim() == permission))
 }
+
 fn require(headers: &HeaderMap, permission: &str) -> Result<()> {
     if allowed(headers, permission) {
         Ok(())
@@ -103,12 +108,13 @@ pub fn app(db: Database) -> Router {
         .route("/api/v1/aggregate", get(aggregate))
         .route("/api/v1/apps", get(apps))
         .layer(DefaultBodyLimit::max(model::MAX_REPORT_BYTES))
-        .layer(axum::middleware::map_response(response_headers))
         // Axum runs the last-added layer first. Authorization and admission must
         // happen before body extraction; the upload deadline lives in ingest().
         .layer(axum::middleware::from_fn(move |request, next| {
             admit(request, next, limits.clone())
         }))
+        // Include early authorization and admission failures as well.
+        .layer(axum::middleware::map_response(response_headers))
         .with_state(store)
 }
 
@@ -140,6 +146,29 @@ async fn admit(request: Request, next: Next, limits: Arc<AdmissionLimits>) -> Re
     if is_upload {
         if let Err(error) = require(request.headers(), "submit") {
             return error.into_response();
+        }
+    }
+    if is_upload {
+        // Reject browser "simple" request types before reading any body. The
+        // bridge supplies this header from WebSession/ApiSession mimeType.
+        let is_json = request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .eq_ignore_ascii_case("application/json")
+            });
+        if !is_json {
+            return ApiError(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Content-Type must be application/json".into(),
+            )
+            .into_response();
         }
     }
     let admission = if is_upload {
@@ -191,9 +220,11 @@ async fn index(headers: HeaderMap) -> Result<axum::response::Html<&'static str>>
     }
     Ok(axum::response::Html(include_str!("../web/index.html")))
 }
+
 async fn access(headers: HeaderMap) -> Json<Value> {
     Json(json!({"read":allowed(&headers,"read"),"submit":allowed(&headers,"submit")}))
 }
+
 async fn ingest(
     State(db): State<Store>,
     request: Request,
@@ -221,12 +252,14 @@ async fn ingest(
     };
     Ok((status, Json(result)))
 }
+
 #[derive(Deserialize)]
 struct Range {
     window: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
 }
+
 async fn aggregate(
     State(db): State<Store>,
     headers: HeaderMap,
@@ -247,6 +280,7 @@ async fn aggregate(
         .await?,
     ))
 }
+
 #[derive(Deserialize)]
 struct AppQuery {
     window: Option<String>,
