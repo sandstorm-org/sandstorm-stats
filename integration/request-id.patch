@@ -1,0 +1,129 @@
+--- a/shell/imports/server/stats-server.js
++++ b/shell/imports/server/stats-server.js
+@@ -22,6 +22,7 @@
+ 
+ import { globalDb } from "/imports/db-deprecated";
+ import { httpCallAsync } from "/imports/server/http-helpers";
++import { createStatsReporter } from "/imports/server/stats-report-retry";
+ import { getTotalCharges } from "/imports/blackrock-payments/server/payments-server";
+ 
+ const DAY_MS = 24 * 60 * 60 * 1000;
+@@ -175,18 +176,22 @@
+   };
+ }
+ 
++const statsReportQueue = new Mongo.Collection("statsReportQueue");
++const statsReporter = createStatsReporter({
++  queue: statsReportQueue,
++  enabled: async () => (await globalDb.collections.settings.findOneAsync({ _id: "reportStats" }))?.value === true,
++  post: record => httpCallAsync("POST", "https://alpha-api.sandstorm.io/data", {
++    ssrfSafeDb: globalDb,
++    timeout: 30000,
++    data: record,
++    headers: {
++      Authorization: "Bearer aT-mGyNwsgwZBbZvd5FWr0Ma79O9IehI4NiEO94y_oR",
++      "Content-Type": "application/json",
++    },
++  }),
++});
++
+ async function recordStats() {
+-  const postStats = async function (record) {
+-    await httpCallAsync("POST", "https://alpha-api.sandstorm.io/data", {
+-      ssrfSafeDb: globalDb,
+-      data: record,
+-      headers: {
+-        Authorization: "Bearer aT-mGyNwsgwZBbZvd5FWr0Ma79O9IehI4NiEO94y_oR",
+-        "Content-Type": "application/json",
+-      },
+-    });
+-  };
+-
+   const now = new Date();
+ 
+   const planStats = countBy(
+@@ -195,6 +200,7 @@
+     "plan");
+ 
+   const record = {
++    requestId: Random.id(22),
+     timestamp: now,
+     daily: await computeStats(new Date(now.getTime() - DAY_MS)),
+     weekly: await computeStats(new Date(now.getTime() - 7 * DAY_MS)),
+@@ -223,7 +229,7 @@
+       await globalDb.sendAdminNotification("reportStats", "/admin/stats");
+       await globalDb.collections.settings.insertAsync({ _id: "reportStats", value: "unset" });
+     } else if (reportSetting.value === true) {
+-      await postStats(record);
++      await statsReporter.enqueue(record);
+     }
+   }
+ }
+@@ -246,6 +252,11 @@
+   }, DAY_MS - (Date.now() - 10 * 60 * 60 * 1000) % DAY_MS);
+ 
+   Meteor.startup(async function () {
++    const retryReports = () => statsReporter.drain().catch(() => {
++      console.error("Stats report queue processing failed; will retry");
++    });
++    Meteor.setInterval(retryReports, 30000);
++    retryReports();
+     const token = await globalDb.collections.statsTokens.findOneAsync({});
+     if (!token) {
+       await globalDb.collections.statsTokens.removeAsync({});
+--- /dev/null
++++ b/shell/imports/server/stats-report-retry.js
+@@ -0,0 +1,53 @@
++// Persistent outbox for opted-in stats reports. Payloads and IDs never change on retry.
++export function createStatsReporter({ queue, post, enabled, now = Date.now, random = Math.random,
++                                      log = message => console.error(message) }) {
++  let running = false;
++  return {
++    async enqueue(report) {
++      // Freeze the exact wire representation, including serverAge, before the first attempt.
++      const payload = JSON.parse(JSON.stringify(report));
++      if (!payload.requestId) throw new Error("stats report requires a requestId");
++      await queue.insertAsync({ _id: payload.requestId, payload, attempts: 0,
++        nextAttempt: new Date(now() + random() * 60000) });
++    },
++    async drain() {
++      if (running) return;
++      running = true;
++      try {
++        for (let i = 0; i < 10; i++) {
++          if (!await enabled()) return;
++          const item = await queue.findOneAsync({ failed: { $ne: true },
++            nextAttempt: { $lte: new Date(now()) } }, { sort: { nextAttempt: 1 } });
++          if (!item) return;
++          const attempts = item.attempts + 1;
++          const delay = Math.min(3600000, 30000 * 2 ** Math.min(attempts - 1, 7) * (0.5 + random()));
++          // Persist the next attempt before network I/O so restarts don't cause a tight loop.
++          await queue.updateAsync(item._id, { $set: { attempts, nextAttempt: new Date(now() + delay) } });
++          try {
++            await post(item.payload);
++            await queue.removeAsync(item._id);
++          } catch (error) {
++            const status = error.response?.statusCode;
++            if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
++              // Keep rejected reports for diagnosis without retrying an invalid payload forever.
++              await queue.updateAsync(item._id, { $set: { failed: true, status } });
++              log(`Stats report ${item._id} rejected (${status}); retained in statsReportQueue`);
++              continue;
++            }
++            const retryAfter = error.response?.headers?.["retry-after"];
++            const seconds = Number(retryAfter);
++            const requested = retryAfter == null ? NaN :
++              Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - now();
++            if (Number.isFinite(requested) && requested > delay) {
++              await queue.updateAsync(item._id, { $set: {
++                nextAttempt: new Date(now() + Math.min(requested, 86400000)) } });
++            }
++            log(`Stats report ${item._id} deferred (${status || "network error"})`);
++          }
++        }
++      } finally {
++        running = false;
++      }
++    },
++  };
++}
