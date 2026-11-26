@@ -2,6 +2,10 @@
 name = "sandstorm-stats"
 version = "0.1.1"
 edition = "2021"
+license = "Apache-2.0"
+authors = ["Michael Nutt <michael@nutt.im>"]
+repository = "https://github.com/sandstorm-org/sandstorm-stats"
+homepage = "https://github.com/sandstorm-org/sandstorm-stats"
 rust-version = "1.89"
 
 [dependencies]
