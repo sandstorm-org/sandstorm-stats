@@ -43,6 +43,14 @@ curl "$REPORT_ENDPOINT" \
   --data-binary @report.json
 ```
 
+To import the full history from a Sandstorm stats JSON link, use a **Reporter** webkey from Sandstorm’s sharing menu:
+
+```sh
+python3 integration/import-stats.py "$STATS_JSON_URL" "$COLLECTOR_WEBKEY"
+```
+
+The importer sends one report per export record. It preserves existing request IDs and otherwise derives one from the source hostname and record ID, so rerunning the same import skips duplicates. It stops on a rejected report, including a conflict if a previously submitted payload differs. Direct submissions originally sent without a request ID cannot be matched reliably to the export.
+
 Accepted JSON follows the sender's shape:
 
 ```json
