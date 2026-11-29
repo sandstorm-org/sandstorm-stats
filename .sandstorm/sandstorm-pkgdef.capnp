@@ -5,8 +5,8 @@ const pkgdef :Spk.PackageDefinition = (
   id = "svws4vdv5z39494rcfhv3rh62c2mu7009tq58h78r4augskgq7nh",
   manifest = (
     appTitle = (defaultText = "Sandstorm Stats"),
-    appVersion = 11,
-    appMarketingVersion = (defaultText = "0.1.4"),
+    appVersion = 12,
+    appMarketingVersion = (defaultText = "0.1.5"),
     actions = [(nounPhrase = (defaultText = "stats collector"), command = .command)],
     continueCommand = .command,
     metadata = (
@@ -22,7 +22,7 @@ const pkgdef :Spk.PackageDefinition = (
       ),
       pgpKeyring = embed "author-keyring.pgp",
       description = (defaultText = "Collect anonymous activity reports from Sandstorm servers and explore aggregate counts of users, grains, and reporting servers, along with app usage over time. Reports are stored locally in SQLite, with six months of raw history. Separate permissions let servers submit reports and other apps read aggregates."),
-      changeLog = (defaultText = "0.1.4 switches the aggregate, reporter, and marketplace Powerbox identifiers to sandstorm.org."),
+      changeLog = (defaultText = "0.1.5 updates marketplace app name resolution to use apps.sandstorm.org."),
       screenshots = [
         (width = 1936, height = 1100, png = embed "screenshot.png"),
         (width = 1940, height = 1110, png = embed "screenshot-2.png")

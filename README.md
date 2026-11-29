@@ -123,7 +123,7 @@ Pass the base64 result in `window.parent.postMessage({powerboxRequest: {rpcId, q
 
 ## Marketplace app names
 
-The owner can click **resolve app ids from marketplace** beside the App usage description and grant `https://app-index.sandstorm.org/apps` through Powerbox. The collector fetches `index.json` through the bridge's outbound `ApiSession` proxy. It downloads the whole index without sending reported app IDs. Names appear above their IDs; apps absent from a successfully cached index display “Private Package” above their IDs. Until names have been fetched, the table shows IDs alone. Aggregate app responses gain an optional `name` field without changing keys or counts.
+The owner can click **resolve app ids from marketplace** beside the App usage description and grant `https://apps.sandstorm.org/apps` through Powerbox. The collector fetches `index.json` through the bridge's outbound `ApiSession` proxy. It downloads the whole index without sending reported app IDs. Names appear above their IDs; apps absent from a successfully cached index display “Private Package” above their IDs. Until names have been fetched, the table shows IDs alone. Aggregate app responses gain an optional `name` field without changing keys or counts.
 
 The connection is saved in SQLite and restored by the Sandstorm bridge after a restart.
 

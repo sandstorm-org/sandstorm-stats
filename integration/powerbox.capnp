@@ -13,4 +13,4 @@ const reporterTag :ApiSession.PowerboxTag = (canonicalUrl = "https://sandstorm.o
 const marketplaceQuery :Powerbox.PowerboxDescriptor = (
   tags = [(id = 0xc879e379c625cdc7, value = .marketplaceTag)]
 );
-const marketplaceTag :ApiSession.PowerboxTag = (canonicalUrl = "https://app-index.sandstorm.org/apps");
+const marketplaceTag :ApiSession.PowerboxTag = (canonicalUrl = "https://apps.sandstorm.org/apps");
