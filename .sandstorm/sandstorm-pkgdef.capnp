@@ -5,13 +5,13 @@ const pkgdef :Spk.PackageDefinition = (
   id = "svws4vdv5z39494rcfhv3rh62c2mu7009tq58h78r4augskgq7nh",
   manifest = (
     appTitle = (defaultText = "Sandstorm Stats"),
-    appVersion = 4,
-    appMarketingVersion = (defaultText = "0.1.1"),
+    appVersion = 9,
+    appMarketingVersion = (defaultText = "0.1.2"),
     actions = [(nounPhrase = (defaultText = "stats collector"), command = .command)],
     continueCommand = .command,
     metadata = (
       icons = (appGrid = (svg = embed "icon.svg")),
-      shortDescription = (defaultText = "Server activity statistics"),
+      shortDescription = (defaultText = "Server activity"),
       license = (openSource = apache2),
       website = "https://github.com/sandstorm-org/sandstorm-stats",
       codeUrl = "https://github.com/sandstorm-org/sandstorm-stats",
@@ -21,13 +21,17 @@ const pkgdef :Spk.PackageDefinition = (
         pgpSignature = embed "author-signature.pgp"
       ),
       pgpKeyring = embed "author-keyring.pgp",
-      description = (defaultText = "Collect activity reports from Sandstorm servers and explore users, grains, reporting servers, and app usage over time. Reports are stored locally in SQLite, with six months of raw history. Separate permissions let servers submit reports and other apps read aggregates."),
-      screenshots = [(width = 1200, height = 1315, png = embed "screenshot.png")]
+      description = (defaultText = "Collect anonymous activity reports from Sandstorm servers and explore aggregate counts of users, grains, and reporting servers, along with app usage over time. Reports are stored locally in SQLite, with six months of raw history. Separate permissions let servers submit reports and other apps read aggregates."),
+      changeLog = (defaultText = "0.1.2 adds day and night themes, a Connections dialog, and weekly, monthly, and lifetime chart views."),
+      screenshots = [
+        (width = 1936, height = 1100, png = embed "screenshot.png"),
+        (width = 1940, height = 1110, png = embed "screenshot-2.png")
+      ]
     )
   ),
   sourceMap = (searchPath = [(sourcePath = "."), (sourcePath = "/", hidePaths = ["home", "proc", "sys", "dev", "etc/shadow", "etc/passwd", "etc/ssh"]) ]),
   fileList = "sandstorm-files.list",
-  alwaysInclude = ["opt/sandstorm-stats/bin/sandstorm-stats", "opt/app/web"],
+  alwaysInclude = ["opt/sandstorm-stats/bin/sandstorm-stats", "opt/app/web", "opt/app/LICENSE"],
   bridgeConfig = (
     apiPath = "/",
     saveIdentityCaps = true,
