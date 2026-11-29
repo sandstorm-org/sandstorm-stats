@@ -311,7 +311,7 @@ function token(roleId) {
         rpcId: pendingRpc,
         roleAssignment: { roleId },
         petname: roleId === 1 ? 'Stats reporter' : 'Stats aggregates',
-        template: `Endpoint: ${location.protocol}//$API_HOST/${path}\nAuthorization: Bearer $API_TOKEN`,
+        template: `${location.protocol}//$API_HOST/${path}#$API_TOKEN`,
         clipboardButton: 'right',
       },
     },

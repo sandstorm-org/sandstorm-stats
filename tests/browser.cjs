@@ -15,9 +15,12 @@ async function verify(page, grain) {
     }, previous);
     const frame = await (await grain.locator('#token-frame').elementHandle()).contentFrame();
     await frame.waitForURL(await grain.locator('#token-frame').getAttribute('src'));
-    await frame.waitForFunction(()=>document.body.innerText.includes('Authorization: Bearer'));
-    const text = await frame.locator('body').innerText();
-    return {endpoint: text.match(/Endpoint:\s*(\S+)/)[1], token:text.match(/Bearer\s+(\S+)/)[1]};
+    await frame.waitForFunction(() => /^https?:\/\/[^\s#]+#[^\s#]+$/.test(document.querySelector('#text')?.textContent || ''));
+    const url = new URL(await frame.locator('#text').textContent());
+    assert.equal(url.pathname, button === '#reporter-token' ? '/data' : '/api/v1/aggregate');
+    const token = url.hash.slice(1);
+    url.hash = '';
+    return {endpoint: url.href, token};
   }
   async function call(connection,path,body,extraHeaders={}) {
     const target = new URL(path,connection.endpoint);
@@ -53,7 +56,7 @@ async function verify(page, grain) {
   assert.equal(aggregate.status,200);
   assert(aggregate.body.series.some(row=>row.stats?.reportingServers===1 && row.stats.reportsWithoutServerId===0));
   assert(aggregate.body.series.some(row=>row.stats?.activeUsers===last.daily.activeUsers));
-  await grain.locator('#connections-toggle').click();
+  await grain.locator('#connections-close').click();
   await grain.locator('#refresh').click();
   await grain.waitForFunction(()=>document.getElementById('status').textContent.startsWith('Updated'));
   assert.equal(await grain.locator('#chart svg').count(),1);

@@ -30,20 +30,20 @@ The app listens on loopback port 8000 behind `sandstorm-http-bridge`. Do not exp
 
 ## Sending reports
 
-Open **Connect → Create reporter token**. The offer template gives the full `/data` endpoint and Bearer token. Use the token within five minutes to activate it; Sandstorm handles token expiration and revocation.
+Open **Connect → Create reporter token**. Copy the webkey from the offer. The part before `#` is the endpoint and the part after it is the bearer token. Use the token within five minutes to activate it; Sandstorm handles token expiration and revocation.
 
 The existing sender in Sandstorm's `shell/imports/server/stats-server.js` posts once daily around 10:00 UTC, after stats reporting is enabled by its administrator. The sender patch in this repository targets the planned production collector on Oasis using its public Reporter token. To submit to your own collector, substitute its reporter endpoint and token.
 
 `integration/request-id.patch` adds a random ID before the sender saves its report locally and a persistent `statsReportQueue` outbox. Opted-in reports are queued with their exact payload, including `serverAge`. Initial sends are jittered over one minute; a single worker checks every 30 seconds. Network errors, 408, 429, and server errors retry with exponential backoff/jitter (up to an hour), respecting Retry-After up to 24 hours. Restarts preserve pending reports. Disabling reporting pauses delivery. Other 4xx responses mark reports failed and retain them for diagnosis; after correcting the cause, an administrator can reset their `failed` flag and `nextAttempt` in Mongo. No historical reports are automatically backfilled. Keep that same report and ID for any retry; a freshly generated ID is a new report. Senders may also include a persistent, opaque `serverId`. The collector does not infer identity from IP addresses.
 
 ```sh
-curl "$REPORT_ENDPOINT" \
-  -H "Authorization: Bearer $REPORT_TOKEN" \
+curl "${COLLECTOR_WEBKEY%%#*}" \
+  -H "Authorization: Bearer ${COLLECTOR_WEBKEY#*#}" \
   -H 'Content-Type: application/json' \
   --data-binary @report.json
 ```
 
-To import the full history from a Sandstorm stats JSON link, use a **Reporter** webkey from Sandstorm’s sharing menu:
+To import the full history from a Sandstorm stats JSON link, use a **Reporter** webkey from Connect or Sandstorm’s sharing menu:
 
 ```sh
 python3 integration/import-stats.py "$STATS_JSON_URL" "$COLLECTOR_WEBKEY"
