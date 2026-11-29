@@ -1,6 +1,6 @@
 # Sandstorm Stats
 
-A Rust/SQLite collector for Sandstorm's daily activity reports. One grain holds the reports and dashboard. No JavaScript build step, external assets or database service.
+A Rust/SQLite collector for Sandstorm's daily activity reports. One grain holds the reports and dashboard.
 
 ![Sandstorm Stats dashboard showing report totals and an active-user chart](.sandstorm/screenshot.png)
 
@@ -8,7 +8,7 @@ A Rust/SQLite collector for Sandstorm's daily activity reports. One grain holds 
 
 Requires `spktool` and Lima on the host. The guest setup installs current stable Rust; `Cargo.lock` fixes the dependency versions for reproducible builds.
 
-The guest build uses one Cargo job and disables release link-time optimization to reduce peak compiler/linker memory. This does not change the VM's memory allocation.
+The guest build uses one Cargo job and disables release link-time optimization to reduce peak compiler/linker memory.
 
 ```sh
 spktool vm create        # first setup; use vm up for an existing VM
@@ -140,10 +140,6 @@ node --check web/assets/app.js
 
 The tests cover role isolation, ID conflicts and retries, missing IDs, invalid input, UTC buckets, gaps, app totals, and persistence. The opt-in scale check inserts 150,000 reports (5,000/day for 30 days), measures aggregation, and reports database size. In a local run with the small two-app fixture, ingestion took 12.2 seconds, the 30-day aggregate read took 0.13 ms, and the database was 208 MB. This is not an HTTP throughput benchmark. `tests/smoke.py` exercises a running HTTP listener inside the development VM; `tests/browser.cjs` exercises the dashboard through the actual Sandstorm shell using an installed Playwright package.
 
-The VM release build with one job and no LTO peaked at about 477 MiB sampled compiler/linker RSS and kept at least 2.8 GiB guest memory available. An idle collector grain used about 5.7 MiB RSS. Run `python3 tests/measure-build.py` inside the VM to repeat the build measurement.
-
-Dependencies are updated to the latest releases available at implementation time. Axum 0.8.9 pins its transitive router `matchit` to exactly 0.8.4; that upstream constraint prevents 0.8.6 without an Axum patch. Use `cargo update --verbose` to review future updates, including upstream pins.
-
 ## Database schema and maintenance
 
 New databases are initialized transactionally at schema version 3. The collector reopens that version directly and rejects unsupported versions and nonempty unversioned databases.
@@ -172,18 +168,6 @@ sandstorm-stats prune
 After expiration, old aggregates cannot be recomputed from this database. They remain usable, but new metrics cannot be backfilled beyond retained raw history. Request IDs remain the deduplication boundary: two different request IDs from one server on the same day still contribute twice to activity sums, while counting as one reporting server.
 
 The VM regression scripts `tests/smoke.py` and `tests/uploads.py` accept the release binary path. They cover maintenance side effects, accurate pruning counts, early upload authorization, independent read capacity, and upload deadlines. `tests/bench_ingest.py` measures serial local HTTP ingestion against fresh on-disk databases; it is not an aged-database or concurrent-load benchmark.
-
-## Reviewing changes
-
-| Area | What to check |
-| --- | --- |
-| `src/lib.rs`: `app`, `admit`, `ingest` | Admission runs before body extraction; uploads and reads have independent limits. Only body reading has the upload deadline, so a timed-out commit isn't reported as an upload timeout. |
-| `src/db.rs`: `ingest_at` | Existing IDs use stored fingerprint rules; new reports pass current validation. Ledger, raw JSON, and all rollups commit together. |
-| `src/fingerprint.rs` | Normalizes known fields and preserves unknown fields for stable retry comparisons, independent of JSON object-key order. |
-| `src/db.rs`: `reconcile` | Require every raw payload, verify it against the ledger, stage derived rows, then replace the requested range in one transaction. Difference counts measure rows on both sides, not changed fields. |
-| `integration/stats-report-retry.js` | Persist payload and next attempt before network I/O. Retrying after a lost response or restart must send the same ID and contents. Only opted-in servers drain the queue. |
-
-The fingerprint and rebuild paths intentionally retain more checks than ordinary ingestion helpers: after raw retention expires, mistakes there cannot be repaired by replaying old payloads. The collector tests exercise those invariants; `tests/retry.mjs` exercises the sender's retry state transitions.
 
 ## License
 
