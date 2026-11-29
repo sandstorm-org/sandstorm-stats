@@ -356,7 +356,7 @@ $('metric').onchange = drawChart;
 $('app-date').onchange = loadApps;
 // Generated from integration/powerbox.capnp marketplaceQuery.
 const marketplaceQuery =
-  'EA5QAQEAABEBF1EEAQH/x80lxnnjecgAQAMxCSIBAAH/aHR0cHM6Ly8DYXBwLWluZGV4LnNhbmRzdG9ybS5pby9hB3Bwcw==';
+  'EA5QAQEAABEBF1EEAQH/x80lxnnjecgAQAMxCSoBAAH/aHR0cHM6Ly8DYXBwLWluZGV4LnNhbmRzdG9ybS5vcmcvD2FwcHM=';
 let marketplaceConnected = false,
   marketplaceRpc;
 async function marketplaceStatus() {

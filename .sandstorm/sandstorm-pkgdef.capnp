@@ -50,10 +50,10 @@ const pkgdef :Spk.PackageDefinition = (
     powerboxApis = [
       (name = "aggregates-v1", path = "/api/v1/",
        displayInfo = (title = (defaultText = "Stats aggregates"), verbPhrase = (defaultText = "can read aggregates")),
-       tag = (canonicalUrl = "https://sandstorm.io/stats/aggregate/v1"), permissions = [true, false, false]),
+       tag = (canonicalUrl = "https://sandstorm.org/stats/aggregate/v1"), permissions = [true, false, false]),
       (name = "reporter-v1", path = "/",
        displayInfo = (title = (defaultText = "Stats reporter"), verbPhrase = (defaultText = "can submit reports")),
-       tag = (canonicalUrl = "https://sandstorm.io/stats/report/v1"), permissions = [false, true, false])
+       tag = (canonicalUrl = "https://sandstorm.org/stats/report/v1"), permissions = [false, true, false])
     ]
   )
 );

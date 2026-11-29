@@ -76,10 +76,10 @@ async function verify(page, grain) {
 module.exports=verify;
 if(require.main===module) (async()=>{
   const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox','--host-resolver-rules=MAP *.local.sandstorm.io 127.0.0.1, MAP local.sandstorm.io 127.0.0.1']});
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox','--host-resolver-rules=MAP *.local.sandstorm.org 127.0.0.1, MAP local.sandstorm.org 127.0.0.1']});
   try {
     const page=await browser.newPage({viewport:{width:1400,height:1000}});
-    await page.goto('http://local.sandstorm.io:6090');
+    await page.goto('http://local.sandstorm.org:6090');
     await page.getByText('with a Dev account',{exact:false}).click();
     await page.getByRole('button',{name:'Alice (admin)',exact:true}).click();
     await page.getByText('Sandstorm Stats',{exact:true}).click();

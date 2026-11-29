@@ -16,12 +16,12 @@
 +const statsReporter = createStatsReporter({
 +  queue: statsReportQueue,
 +  enabled: async () => (await globalDb.collections.settings.findOneAsync({ _id: "reportStats" }))?.value === true,
-+  post: record => httpCallAsync("POST", "https://alpha-api.sandstorm.io/data", {
++  post: record => httpCallAsync("POST", "https://api-0b4662b1cc55f9fcc89c6a095344e2b9.oasis.sandstorm.org/data", {
 +    ssrfSafeDb: globalDb,
 +    timeout: 30000,
 +    data: record,
 +    headers: {
-+      Authorization: "Bearer aT-mGyNwsgwZBbZvd5FWr0Ma79O9IehI4NiEO94y_oR",
++      Authorization: "Bearer aMffUlDZH30CKrFIkQNmGDr6ADLPqv3pBS0-E163HzA",
 +      "Content-Type": "application/json",
 +    },
 +  }),

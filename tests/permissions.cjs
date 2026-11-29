@@ -10,7 +10,7 @@ async function rpc(page, name, ...args) {
   }), {name,args});
 }
 function call(token, path, {method='GET',body,headers={},authenticate=true}={}) {
-  const host=`api-${createHash('sha256').update('x'+token).digest('hex').slice(0,32)}.local.sandstorm.io:6090`;
+  const host=`api-${createHash('sha256').update('x'+token).digest('hex').slice(0,32)}.local.sandstorm.org:6090`;
   return new Promise((resolve,reject) => {
     const request=http.request({host:'127.0.0.1',port:6090,path,method,
       headers:{Host:host,...(authenticate?{Authorization:`Bearer ${token}`} : {}),'Content-Type':'application/json',...headers}}, response => {

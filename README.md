@@ -32,7 +32,7 @@ The app listens on loopback port 8000 behind `sandstorm-http-bridge`. Do not exp
 
 Open **Connect → Create reporter token**. The offer template gives the full `/data` endpoint and Bearer token. Use the token within five minutes to activate it; Sandstorm handles token expiration and revocation.
 
-The existing sender in Sandstorm's `shell/imports/server/stats-server.js` posts once daily around 10:00 UTC, after stats reporting is enabled by its administrator. Its endpoint and Bearer token are currently hardcoded. Replace those with the connection offered by this grain. The sender patch is provided here and has been applied to the local Sandstorm checkout; it does not enable reporting or change the destination.
+The existing sender in Sandstorm's `shell/imports/server/stats-server.js` posts once daily around 10:00 UTC, after stats reporting is enabled by its administrator. The sender patch in this repository targets the planned production collector on Oasis using its public Reporter token. To submit to your own collector, substitute its reporter endpoint and token.
 
 `integration/request-id.patch` adds a random ID before the sender saves its report locally and a persistent `statsReportQueue` outbox. Opted-in reports are queued with their exact payload, including `serverAge`. Initial sends are jittered over one minute; a single worker checks every 30 seconds. Network errors, 408, 429, and server errors retry with exponential backoff/jitter (up to an hour), respecting Retry-After up to 24 hours. Restarts preserve pending reports. Disabling reporting pauses delivery. Other 4xx responses mark reports failed and retain them for diagnosis; after correcting the cause, an administrator can reset their `failed` flag and `nextAttempt` in Mongo. No historical reports are automatically backfilled. Keep that same report and ID for any retry; a freshly generated ID is a new report. Senders may also include a persistent, opaque `serverId`. The collector does not infer identity from IP addresses.
 
@@ -110,8 +110,8 @@ The HTTP bridge advertises two persistent `ApiSession` capabilities in the Power
 
 | Capability tag `canonicalUrl` | Granted permission | Capability-relative paths |
 | --- | --- | --- |
-| `https://sandstorm.io/stats/aggregate/v1` | `read` | `aggregate`, `apps` |
-| `https://sandstorm.io/stats/report/v1` | `submit` | `data` |
+| `https://sandstorm.org/stats/aggregate/v1` | `read` | `aggregate`, `apps` |
+| `https://sandstorm.org/stats/report/v1` | `submit` | `data` |
 
 These URLs are protocol identifiers, not hosted services. Request tag ID `0xc879e379c625cdc7` (the `ApiSession` interface ID) with the corresponding `ApiSession.PowerboxTag`. `integration/powerbox.capnp` contains descriptors for both. Encode one, for example in the dev VM:
 
@@ -123,7 +123,7 @@ Pass the base64 result in `window.parent.postMessage({powerboxRequest: {rpcId, q
 
 ## Marketplace app names
 
-The owner can click **resolve app ids from marketplace** beside the App usage description and grant `https://app-index.sandstorm.io/apps` through Powerbox. The collector fetches `index.json` through the bridge's outbound `ApiSession` proxy. It downloads the whole index without sending reported app IDs. Names appear above their IDs; apps absent from a successfully cached index display “Private Package” above their IDs. Until names have been fetched, the table shows IDs alone. Aggregate app responses gain an optional `name` field without changing keys or counts.
+The owner can click **resolve app ids from marketplace** beside the App usage description and grant `https://app-index.sandstorm.org/apps` through Powerbox. The collector fetches `index.json` through the bridge's outbound `ApiSession` proxy. It downloads the whole index without sending reported app IDs. Names appear above their IDs; apps absent from a successfully cached index display “Private Package” above their IDs. Until names have been fetched, the table shows IDs alone. Aggregate app responses gain an optional `name` field without changing keys or counts.
 
 The connection is saved in SQLite and restored by the Sandstorm bridge after a restart.
 

@@ -1,7 +1,7 @@
 stack = "diy"
 
 [network.sandstorm]
-host = "local.sandstorm.io"
+host = "local.sandstorm.org"
 guest_port = 6090
 external_port = 6090
 localhost_only = true
