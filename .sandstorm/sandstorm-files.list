@@ -5,6 +5,10 @@
 etc/ld.so.cache
 lib
 lib64
+opt/app/web/assets/app.js
+opt/app/web/assets/desert.svg
+opt/app/web/assets/style.css
+opt/app/web/index.html
 opt/sandstorm-stats/bin/sandstorm-stats
 proc/cpuinfo
 sandstorm-http-bridge

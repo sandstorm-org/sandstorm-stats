@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200" fill="none">
+  <title>Desert landscape</title>
+  <desc>Layered apricot dunes, wind-carved sand, and scattered desert plants. The center is left open for the dashboard.</desc>
+  <rect width="1600" height="1200" fill="#ffe5af"/>
+
+  <!-- The central field stays light; the terrain rises around its edges. -->
+  <path d="M0 904C195 1007 354 1008 562 948C801 879 1003 889 1218 935C1377 969 1509 940 1600 896V1200H0Z" fill="#ffe4b1"/>
+  <path d="M0 957C190 1050 327 1000 512 977C746 947 834 1044 1040 1017C1268 987 1424 963 1600 1036V1200H0Z" fill="#ffdaaa"/>
+  <path d="M0 1058C170 947 326 989 520 1055C783 1144 970 1083 1164 1072C1374 1061 1491 1126 1600 1091V1200H0Z" fill="#ffd1b2"/>
+  <path d="M0 1141C208 1072 318 1109 493 1158C727 1223 1001 1109 1185 1134C1366 1158 1456 1207 1600 1159V1200H0Z" fill="#fac5a9"/>
+
+  <!-- Long dune crests, then short wind ripples and pockets of sand. -->
+  <g stroke="#e9ad7f" stroke-width="1.25" stroke-linecap="round" opacity=".65">
+    <path d="M28 1061C189 978 319 1020 482 1071M550 1093C769 1150 929 1102 1090 1093M1210 1093C1358 1091 1468 1148 1574 1119"/>
+    <path d="M36 1076C165 1017 270 1039 365 1068M613 1123C773 1158 915 1121 1000 1118M1309 1130C1400 1148 1496 1172 1566 1148"/>
+    <path d="M75 1131C121 1120 176 1118 228 1125M99 1144C151 1133 198 1139 248 1146M128 1158C171 1152 209 1157 234 1163"/>
+    <path d="M1040 1157C1104 1145 1150 1151 1207 1161M1053 1172C1106 1163 1148 1168 1181 1175"/>
+    <path d="M1313 990C1357 986 1401 994 1440 1004M1330 1006C1366 1006 1394 1012 1422 1019"/>
+    <path d="M448 971C483 960 523 955 552 956M466 982C500 973 528 972 555 974"/>
+  </g>
+
+  <!-- Small saguaros are confined to the margins, away from the data. -->
+  <g stroke="#cf9876" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M66 1034V969M66 1008H52Q46 1008 46 1002V988M66 994H79Q85 994 85 987V978" stroke-width="9"/>
+    <path d="M1536 1096V1008M1536 1059H1519Q1511 1059 1511 1051V1031M1536 1040H1550Q1558 1040 1558 1032V1020" stroke-width="10"/>
+    <path d="M1494 1089V1060M1494 1078H1486V1069" stroke-width="5"/>
+  </g>
+  <g stroke="#fbe1b6" stroke-width="1" stroke-linecap="round" opacity=".8">
+    <path d="M65 1025V971M1535 1088V1012M1510 1048V1034M1557 1030V1023"/>
+  </g>
+
+  <!-- Agaves, dry grasses, and a few stones rather than a repeating texture. -->
+  <g stroke="#d6a180" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M117 1097Q108 1074 97 1070Q115 1076 122 1097Q121 1068 127 1060Q132 1077 127 1097Q141 1076 150 1076Q142 1090 131 1098M114 1098H135"/>
+    <path d="M1439 1158Q1426 1142 1418 1143M1439 1158Q1432 1139 1436 1128M1439 1158Q1443 1139 1453 1134M1439 1158Q1454 1146 1464 1148"/>
+    <path d="M325 1060L319 1048M325 1060L326 1043M325 1060L334 1051M1281 1030L1277 1016M1281 1030L1286 1012M1281 1030L1292 1022"/>
+  </g>
+  <g fill="#e9b391">
+    <path d="M181 1085L187 1081L196 1084L199 1088H180ZM1381 1127L1388 1121L1399 1124L1403 1129H1380Z"/>
+    <path d="M146 1181L152 1177L160 1179L164 1183H146ZM1490 1113L1494 1110L1501 1112L1504 1115H1489Z"/>
+    <ellipse cx="226" cy="1104" rx="3" ry="1.4"/><ellipse cx="240" cy="1108" rx="2" ry="1"/>
+    <ellipse cx="1358" cy="1146" rx="3" ry="1.5"/><ellipse cx="1373" cy="1141" rx="2" ry="1"/>
+    <ellipse cx="305" cy="1178" rx="3" ry="1.5"/><ellipse cx="316" cy="1182" rx="2" ry="1"/>
+  </g>
+</svg>
