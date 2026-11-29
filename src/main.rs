@@ -40,7 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Serve => {
             // Sandstorm's HTTP bridge is the only trusted ingress.
             let listener = tokio::net::TcpListener::bind("127.0.0.1:8000").await?;
-            axum::serve(listener, app(db)).await?;
+            axum::serve(listener, app(db, "/opt/app/web")).await?;
         }
         Command::Prune => println!(
             "{}",

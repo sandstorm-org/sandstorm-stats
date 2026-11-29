@@ -13,13 +13,14 @@ spktool vm create        # first setup; use vm up for an existing VM
 spktool vm provision     # after changing setup.sh
 spktool init             # only when creating your own app identity; this checkout already has one
 spktool dev
-spktool pack sandstorm-stats.spk
-spktool verify sandstorm-stats.spk
+mkdir -p build
+spktool pack build/sandstorm-stats.spk
+spktool verify build/sandstorm-stats.spk
 ```
 
 Open the development Sandstorm server at `http://local.sandstorm.io:6090` and create a Stats collector. Change `.sandstorm/box.toml` if that port is occupied. `spktool upgradevm` regenerates provider configuration after edits. Keep your signing key backed up; it is not in this repository.
 
-The app listens on loopback port 8000 behind `sandstorm-http-bridge`. Do not expose the Rust listener directly: Sandstorm supplies the trusted permission headers. SQLite lives at `/var/stats.sqlite3` inside the grain. The compiled binary embeds all UI assets and SQLite. Sandstorm grain backups include the database; for a live manual copy, use SQLite's backup API instead of copying only the main file while WAL is active.
+The app listens on loopback port 8000 behind `sandstorm-http-bridge`. Do not expose the Rust listener directly: Sandstorm supplies the trusted permission headers. SQLite lives at `/var/stats.sqlite3` inside the grain. The binary bundles SQLite. The SPK includes the entire `web/` directory at `/opt/app/web`. Files under `web/assets/` are served at the corresponding URL path, and `web/index.html` is served at `/` after the dashboard permission check. Sandstorm grain backups include the database; for a live manual copy, use SQLite's backup API instead of copying only the main file while WAL is active.
 
 ## Sending reports
 
@@ -151,7 +152,7 @@ Raw JSON is retained for **six calendar months from receipt**, with month-end da
 cargo test --locked
 cargo test --release --locked scale_check -- --ignored --nocapture
 node tests/retry.mjs
-node --check web/app.js
+node --check web/assets/app.js
 ```
 
 The tests cover role isolation, ID conflicts and retries, missing IDs, invalid input, UTC buckets, gaps, app totals, and persistence. The opt-in scale check inserts 150,000 reports (5,000/day for 30 days), measures aggregation, and reports database size. In a local run with the small two-app fixture, ingestion took 12.2 seconds, the 30-day aggregate read took 0.13 ms, and the database was 208 MB. This is not an HTTP throughput benchmark. `tests/smoke.py` exercises a running HTTP listener inside the development VM; `tests/browser.cjs` exercises the dashboard through the actual Sandstorm shell using an installed Playwright package.

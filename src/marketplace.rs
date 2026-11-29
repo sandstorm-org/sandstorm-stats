@@ -336,7 +336,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        let app = crate::app(db);
+        let app = crate::app(db, "web");
         for permissions in [
             "",
             "read",

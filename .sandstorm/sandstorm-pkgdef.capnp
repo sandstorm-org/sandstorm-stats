@@ -27,7 +27,7 @@ const pkgdef :Spk.PackageDefinition = (
   ),
   sourceMap = (searchPath = [(sourcePath = "."), (sourcePath = "/", hidePaths = ["home", "proc", "sys", "dev", "etc/shadow", "etc/passwd", "etc/ssh"]) ]),
   fileList = "sandstorm-files.list",
-  alwaysInclude = ["opt/sandstorm-stats/bin/sandstorm-stats"],
+  alwaysInclude = ["opt/sandstorm-stats/bin/sandstorm-stats", "opt/app/web"],
   bridgeConfig = (
     apiPath = "/",
     saveIdentityCaps = true,

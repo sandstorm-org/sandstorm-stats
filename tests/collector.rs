@@ -212,7 +212,7 @@ async fn request(
 }
 #[tokio::test]
 async fn ingestion_rejects_browser_simple_content_types() {
-    let router = app(Database::open(":memory:").unwrap());
+    let router = app(Database::open(":memory:").unwrap(), "web");
     for content_type in [
         None,
         Some("text/plain"),
@@ -274,7 +274,7 @@ async fn ingestion_rejects_browser_simple_content_types() {
 
 #[tokio::test]
 async fn permissions_are_enforced_on_both_read_and_write_paths() {
-    let router = app(Database::open(":memory:").unwrap());
+    let router = app(Database::open(":memory:").unwrap(), "web");
     let body = serde_json::to_string(&report(Some("http"))).unwrap();
     for permission in ["", "read", "submitter", "not-submit"] {
         assert_eq!(
@@ -488,7 +488,7 @@ fn invalid_legacy_payload_rolls_back_entire_migration() {
 #[tokio::test]
 async fn overload_is_rejected_before_unbounded_database_work() {
     let path = std::env::temp_dir().join(format!("stats-busy-{}.sqlite3", uuid::Uuid::new_v4()));
-    let router = app(Database::open(path.to_str().unwrap()).unwrap());
+    let router = app(Database::open(path.to_str().unwrap()).unwrap(), "web");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch("BEGIN IMMEDIATE").unwrap();
     let mut workers = Vec::new();

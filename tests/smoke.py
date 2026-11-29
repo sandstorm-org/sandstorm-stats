@@ -39,6 +39,11 @@ with tempfile.TemporaryDirectory(prefix='stats-smoke-') as directory:
         assert call('/api/v1/aggregate', 'submit')[0] == 403
         code, raw = call('/api/v1/aggregate?from=2026-01-02&to=2026-01-02', 'read')
         assert code == 200 and json.loads(raw)['series'][0]['stats']['activeUsers'] == 4
+        assert call('/')[0] == 403
+        assert call('/', 'submit')[0] == 200
+        assert call('/index.html')[0] == 404
+        assert call('/%2e%2e/index.html')[0] == 404
+        assert call('/missing.js')[0] == 404
         assert call('/', 'read')[0] == 200
         assert call('/app.js')[0] == 200
         assert call('/style.css')[0] == 200

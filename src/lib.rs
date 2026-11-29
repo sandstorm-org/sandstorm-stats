@@ -9,7 +9,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, get_service, post},
     Json, Router,
 };
 use chrono::{Duration, NaiveDate, Utc};
@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration as StdDuration};
 use tokio::sync::{Mutex, Semaphore};
+use tower_http::services::{ServeDir, ServeFile};
 
 type Store = Arc<Mutex<Database>>;
 
@@ -92,7 +93,7 @@ async fn with_db<T: Send + 'static>(
         })?
 }
 
-pub fn app(db: Database) -> Router {
+pub fn app(db: Database, web_root: impl AsRef<std::path::Path>) -> Router {
     let store = Arc::new(Mutex::new(db));
     start_retention(&store);
     let marketplace = marketplace::Marketplace::new(store.clone());
@@ -101,10 +102,14 @@ pub fn app(db: Database) -> Router {
         reads: Semaphore::new(MAX_REQUESTS_PER_CLASS),
     });
 
+    let web_root = web_root.as_ref();
     Router::new()
-        .route("/", get(index))
-        .route("/app.js", get(javascript))
-        .route("/style.css", get(stylesheet))
+        .route(
+            "/",
+            get_service(ServeFile::new(web_root.join("index.html")))
+                .layer(axum::middleware::from_fn(dashboard_access)),
+        )
+        .fallback_service(ServeDir::new(web_root.join("assets")))
         .route("/api/access", get(access))
         .route("/data", post(ingest))
         .route("/api/v1/aggregate", get(aggregate))
@@ -218,28 +223,12 @@ async fn response_headers(mut response: Response) -> Response {
     response
 }
 
-async fn javascript() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        include_str!("../web/app.js"),
-    )
-}
-
-async fn stylesheet() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../web/style.css"),
-    )
-}
-
-async fn index(headers: HeaderMap) -> Result<axum::response::Html<&'static str>> {
-    if !allowed(&headers, "read") && !allowed(&headers, "submit") {
-        return Err(ApiError(
-            StatusCode::FORBIDDEN,
-            "No stats permissions".into(),
-        ));
+async fn dashboard_access(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    if !allowed(headers, "read") && !allowed(headers, "submit") {
+        return ApiError(StatusCode::FORBIDDEN, "No stats permissions".into()).into_response();
     }
-    Ok(axum::response::Html(include_str!("../web/index.html")))
+    next.run(request).await
 }
 
 async fn access(headers: HeaderMap) -> Json<Value> {
