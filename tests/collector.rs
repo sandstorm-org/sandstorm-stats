@@ -96,12 +96,12 @@ fn server_ids_count_distinct_servers_per_day_without_changing_deduplication() {
 }
 
 #[test]
-fn optional_server_ids_preserve_legacy_retries_and_validate_input() {
+fn optional_server_ids_preserve_retries_and_validate_input() {
     let mut db = Database::open(":memory:").unwrap();
-    let legacy = report(Some("legacy"));
-    let json = serde_json::to_value(&legacy).unwrap();
+    let without_id = report(Some("no-server-id"));
+    let json = serde_json::to_value(&without_id).unwrap();
     assert!(json.get("serverId").is_none());
-    db.ingest(legacy).unwrap();
+    db.ingest(without_id).unwrap();
     let mut explicit_null = json;
     explicit_null["serverId"] = Value::Null;
     assert!(
@@ -433,54 +433,37 @@ fn raw_fields_are_preserved_and_rebuild_repairs_only_complete_history() {
 }
 
 #[test]
-fn legacy_migration_rebuilds_before_pruning_and_preserves_retry_rules() {
-    let path = std::env::temp_dir().join(format!("stats-migrate-{}.sqlite3", uuid::Uuid::new_v4()));
+fn unsupported_databases_are_left_untouched() {
+    let path = std::env::temp_dir().join(format!(
+        "stats-unsupported-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE reports(request_id TEXT PRIMARY KEY,received_at TEXT,payload TEXT);",
-    )
-    .unwrap();
-    let payload = serde_json::to_string(&report(Some("legacy"))).unwrap();
-    conn.execute(
-        "INSERT INTO reports VALUES('legacy','2026-01-02T12:00:00Z',?1)",
-        [&payload],
-    )
-    .unwrap();
-    let mut db = Database::open(path.to_str().unwrap()).unwrap();
-    db.prune_raw(instant("2026-11-01T00:00:00Z")).unwrap();
-    assert_eq!(totals(&db)["activeUsers"], 3);
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM raw_reports", [], |r| r.get(0))
+    conn.execute_batch("CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES('keep');")
         .unwrap();
-    assert_eq!(count, 0);
-    let mut retry: Value = serde_json::from_str(&payload).unwrap();
-    retry["unknown"] = json!(true);
-    assert!(db.ingest_json(&retry.to_string()).unwrap().duplicate);
-    drop(db);
-    conn.pragma_update(None, "user_version", 999).unwrap();
-    assert!(Database::open(path.to_str().unwrap()).is_err());
-    drop(conn);
-    std::fs::remove_file(path).unwrap();
-}
-
-#[test]
-fn invalid_legacy_payload_rolls_back_entire_migration() {
-    let path = std::env::temp_dir().join(format!("stats-invalid-{}.sqlite3", uuid::Uuid::new_v4()));
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE reports(request_id TEXT PRIMARY KEY,received_at TEXT,payload TEXT);
-        INSERT INTO reports VALUES('broken','2026-01-02T12:00:00Z','{}');",
-    )
-    .unwrap();
-    assert!(Database::open(path.to_str().unwrap()).is_err());
-    let payload: String = conn
-        .query_row("SELECT payload FROM reports", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(payload, "{}");
-    let version: i64 = conn
-        .pragma_query_value(None, "user_version", |r| r.get(0))
-        .unwrap();
-    assert_eq!(version, 0);
+    for version in [0_i64, 1, 2, 999] {
+        conn.pragma_update(None, "user_version", version).unwrap();
+        assert!(matches!(
+            Database::open(path.to_str().unwrap()),
+            Err(Error::Invalid(_))
+        ));
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .unwrap(),
+            version
+        );
+        assert_eq!(
+            conn.query_row("SELECT value FROM sentinel", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "keep"
+        );
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
     drop(conn);
     std::fs::remove_file(path).unwrap();
 }
@@ -535,7 +518,7 @@ async fn overload_is_rejected_before_unbounded_database_work() {
 }
 
 #[test]
-fn cleanup_is_explicit_and_bounded_and_migration_removes_unused_indexes() {
+fn cleanup_is_explicit_and_bounded() {
     let path = std::env::temp_dir().join(format!("stats-batches-{}.sqlite3", uuid::Uuid::new_v4()));
     let mut db = Database::open(path.to_str().unwrap()).unwrap();
     for n in 0..513 {
@@ -547,11 +530,6 @@ fn cleanup_is_explicit_and_bounded_and_migration_removes_unused_indexes() {
     }
     drop(db);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE INDEX reports_received_at ON reports(received_at);
-        CREATE INDEX reports_server_day ON reports(server_id,report_day); DROP TABLE marketplace; PRAGMA user_version=1;",
-    )
-    .unwrap();
     let mut db = Database::open(path.to_str().unwrap()).unwrap();
     let count = || {
         conn.query_row("SELECT COUNT(*) FROM raw_reports", [], |r| {
@@ -559,9 +537,7 @@ fn cleanup_is_explicit_and_bounded_and_migration_removes_unused_indexes() {
         })
         .unwrap()
     };
-    assert_eq!(count(), 513); // Opening/migrating doesn't prune.
-    let indexes:i64=conn.query_row("SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('reports_received_at','reports_server_day')",[],|r|r.get(0)).unwrap();
-    assert_eq!(indexes, 0);
+    assert_eq!(count(), 513); // Opening doesn't prune.
     assert_eq!(
         db.prune_raw_batch(instant("2026-11-01T00:00:00Z")).unwrap(),
         256
@@ -587,44 +563,16 @@ fn control_characters_in_app_ids_are_validation_errors() {
 }
 
 #[test]
-fn stricter_new_app_ids_do_not_break_previously_accepted_reports() {
-    let path = std::env::temp_dir().join(format!("stats-old-ids-{}.sqlite3", uuid::Uuid::new_v4()));
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE reports(request_id TEXT PRIMARY KEY,received_at TEXT,payload TEXT)",
-    )
-    .unwrap();
-    let mut r = report(Some("old-control"));
-    r.daily.apps.insert("app\t".into(), Default::default());
-    let payload = serde_json::to_string(&r).unwrap();
-    conn.execute(
-        "INSERT INTO reports VALUES('old-control','2026-01-02T12:00:00Z',?1)",
-        [&payload],
-    )
-    .unwrap();
-    let mut db = Database::open(path.to_str().unwrap()).unwrap();
-    assert!(db.ingest_json(&payload).unwrap().duplicate);
-    assert!(db.reconcile(date(), date(), false).unwrap().matches);
-    r.request_id = Some("new-control".into());
-    assert!(matches!(db.ingest(r), Err(Error::Invalid(_))));
-    drop(db);
-    drop(conn);
-    std::fs::remove_file(path).unwrap();
-}
-
-#[test]
-fn marketplace_migration_and_names_preserve_report_identity() {
+fn marketplace_names_preserve_report_identity() {
     let path = std::env::temp_dir().join(format!(
         "stats-marketplace-{}.sqlite3",
         uuid::Uuid::new_v4()
     ));
     let mut db = Database::open(path.to_str().unwrap()).unwrap();
-    db.ingest(report(Some("marketplace-migration"))).unwrap();
+    db.ingest(report(Some("marketplace-report"))).unwrap();
     let original = db.apps("daily", date()).unwrap();
     drop(db);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch("DROP TABLE marketplace; PRAGMA user_version=2;")
-        .unwrap();
     let db = Database::open(path.to_str().unwrap()).unwrap();
     assert_eq!(db.apps("daily", date()).unwrap(), original);
     conn.execute(

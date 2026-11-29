@@ -1,29 +1,28 @@
-//! Frozen idempotency rules. Do not add fields or change defaults in v1/v2.
-//! New rules require a new version; retries use the version in their ledger row.
+//! Normalize report contents before hashing so equivalent JSON can be retried.
 use crate::{db::Error, model::Report};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-pub const CURRENT_VERSION: i64 = 2;
+// Stored in the schema-3 ledger.
+pub const VERSION: i64 = 2;
 
-pub fn fingerprint(version: i64, original: &Value, report: &Report) -> Result<Vec<u8>, Error> {
-    let known = normalized_v1(report);
-    let normalized = match version {
-        // Migrated reports originally discarded unrecognized fields.
-        1 => known,
-        // Normalize known v1 fields but also compare every unrecognized field.
-        2 => {
-            let mut value = original.clone();
-            overlay_normalized_fields(&mut value, known);
-            value
-        }
-        _ => return Err(Error::Invalid("unsupported fingerprint version".into())),
-    };
-    // serde_json's default map is a sorted BTreeMap: whitespace/key order do not matter.
-    Ok(Sha256::digest(serde_json::to_vec(&normalized).expect("JSON serialization")).to_vec())
+pub fn check_version(version: i64) -> Result<(), Error> {
+    if version == VERSION {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!(
+            "unsupported fingerprint version {version}"
+        )))
+    }
 }
 
-fn normalized_v1(r: &Report) -> Value {
+pub fn fingerprint(original: &Value, report: &Report) -> Vec<u8> {
+    let mut normalized = original.clone();
+    overlay_normalized_fields(&mut normalized, normalized_fields(report));
+    Sha256::digest(serde_json::to_vec(&normalized).expect("JSON serialization")).to_vec()
+}
+
+fn normalized_fields(r: &Report) -> Value {
     let mut value = json!({
         "requestId": r.request_id,
         "serverId": r.server_id,

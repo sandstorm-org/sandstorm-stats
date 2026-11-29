@@ -51,7 +51,7 @@ pub struct Report {
     pub server_age: Option<u64>,
     #[serde(default)]
     pub compute_time: Option<u64>,
-    // Accepted for compatibility, retained locally, never exported by aggregate APIs.
+    // Sender metadata, retained locally, never exported by aggregate APIs.
     #[serde(default)]
     pub plans: BTreeMap<String, u64>,
     #[serde(default)]
@@ -64,19 +64,6 @@ impl Report {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        self.validate_stored()?;
-        if self
-            .snapshots()
-            .iter()
-            .any(|s| s.apps.keys().any(|id| id.chars().any(char::is_control)))
-        {
-            return Err("app IDs must not contain control characters".into());
-        }
-        Ok(())
-    }
-
-    // Preserve the original rules when replaying or retrying already accepted reports.
-    pub(crate) fn validate_stored(&self) -> Result<(), String> {
         for (field, id) in [
             ("requestId", &self.request_id),
             ("serverId", &self.server_id),
@@ -110,6 +97,9 @@ impl Report {
             }
             for (id, a) in &s.apps {
                 // Sandstorm currently can emit an 'undefined' app key for deleted-only apps.
+                if id.chars().any(char::is_control) {
+                    return Err("app IDs must not contain control characters".into());
+                }
                 if id.is_empty() || id.len() > 128 {
                     return Err("app IDs must be 1–128 bytes".into());
                 }

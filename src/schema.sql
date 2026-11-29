@@ -1,4 +1,4 @@
--- Report tables (unchanged in schema version 3). Times are Unix milliseconds; report_day is UTC.
+-- Report tables. Times are Unix milliseconds; report_day is UTC.
 -- Keep the ledger indefinitely even when its raw payload expires.
 CREATE TABLE reports (
     id INTEGER PRIMARY KEY,
@@ -10,7 +10,7 @@ CREATE TABLE reports (
         CHECK(length(report_day)=10 AND date(report_day,'+0 days') IS NOT NULL AND date(report_day,'+0 days')=report_day),
     timestamp INTEGER NOT NULL CHECK(timestamp >= 0),
     received_at INTEGER NOT NULL CHECK(received_at >= 0),
-    fingerprint_version INTEGER NOT NULL CHECK(fingerprint_version IN (1,2)),
+    fingerprint_version INTEGER NOT NULL CHECK(fingerprint_version = 2),
     fingerprint BLOB NOT NULL CHECK(length(fingerprint)=32),
     CHECK(date(timestamp / 1000,'unixepoch') IS NOT NULL AND report_day=date(timestamp / 1000,'unixepoch'))
 ) STRICT;

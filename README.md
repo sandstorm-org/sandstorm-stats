@@ -121,7 +121,7 @@ The connection is saved in SQLite and restored by the Sandstorm bridge after a r
 
 The cache refreshes after 24 hours, checked on startup and hourly while running. Failed refreshes keep the last successful names and retry on the next check. The first failed fetch retains the connection for retry and shows an error. Requests time out after 20 seconds, reject redirects, and limit index responses to 8 MiB / 10,000 apps. **disconnect marketplace** stops future fetches and deletes the locally stored token and names. This forgets the connection; it does not call Sandstorm's capability `drop()` (the HTTP bridge has no endpoint for that operation).
 
-The browser integration was checked against the live index: names resolved, a forced stale-cache refresh succeeded after restarting the grain using its saved capability, and disconnect restored IDs. Schema version 3 adds the singleton `marketplace` table without changing reports or rollups.
+The browser integration was checked against the live index: names resolved, a forced stale-cache refresh succeeded after restarting the grain using its saved capability, and disconnect restored IDs.
 
 ## Storage and scale
 
@@ -146,7 +146,7 @@ Dependencies are updated to the latest releases available at implementation time
 
 ## Database schema and maintenance
 
-The executable owns schema versioning through `PRAGMA user_version`. Migrations are transactional, and opening a database from a newer app version fails rather than guessing its layout. The initial migration rebuilds aggregates from the old stored reports before applying retention. Old reports retain their previous retry semantics (unknown fields had already been discarded). Back up the grain before upgrading; migration temporarily needs space for both old and new tables.
+New databases are initialized transactionally at schema version 3. The collector reopens that version directly and rejects unsupported versions and nonempty unversioned databases.
 
 | Table | Key | Purpose / retention |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ The executable owns schema versioning through `PRAGMA user_version`. Migrations 
 | `reporting_servers` | `(day, server_id)` | Number of identified reports, allowing distinct-server and unidentified-report counts; permanent |
 | `marketplace` | singleton `id = 1` | Durable capability token, cached ID/name map, last successful refresh time; cleared on disconnect |
 
-All tables are STRICT, with non-null keys and checks for valid dates, windows and nonnegative counters. Rollups use WITHOUT ROWID composite keys. Ledger indexes cover request ID and report date; schema version 2 removes the unused receipt-time and server/date indexes. Exact definitions are in [src/schema.sql](src/schema.sql) and [src/rollups.sql](src/rollups.sql).
+All tables are STRICT, with non-null keys and checks for valid dates, windows and nonnegative counters. Rollups use WITHOUT ROWID composite keys. Ledger indexes cover request ID and report date. Exact definitions are in [src/schema.sql](src/schema.sql) and [src/rollups.sql](src/rollups.sql).
 
 Administrative commands run against `STATS_DB` (default `/var/stats.sqlite3`) inside the grain/VM:
 
@@ -167,7 +167,7 @@ sandstorm-stats rebuild 2026-10-01 2026-10-31
 sandstorm-stats prune
 ```
 
-`check` compares all three derived tables against retained raw reports and exits nonzero for differences. `rebuild` atomically replaces that date range. Both verify fingerprints and refuse any range with missing raw reports, including a partially expired day. Ranges are inclusive and limited to 366 days; these operations take the SQLite writer lock, so schedule large rebuilds during quiet periods. These are administrative CLI operations, not capability endpoints. Arguments and date ranges are validated before opening the database. CLI commands never implicitly prune raw reports; `prune` reports its actual deletion count. Opening a database may still apply transactional schema migrations.
+`check` compares all three derived tables against retained raw reports and exits nonzero for differences. `rebuild` atomically replaces that date range. Both verify fingerprints and refuse any range with missing raw reports, including a partially expired day. Ranges are inclusive and limited to 366 days; these operations take the SQLite writer lock, so schedule large rebuilds during quiet periods. These are administrative CLI operations, not capability endpoints. Arguments and date ranges are validated before opening the database. CLI commands never implicitly prune raw reports; `prune` reports its actual deletion count.
 
 After expiration, old aggregates cannot be recomputed from this database. They remain usable, but new metrics cannot be backfilled beyond retained raw history. Request IDs remain the deduplication boundary: two different request IDs from one server on the same day still contribute twice to activity sums, while counting as one reporting server.
 
@@ -179,7 +179,7 @@ The VM regression scripts `tests/smoke.py` and `tests/uploads.py` accept the rel
 | --- | --- |
 | `src/lib.rs`: `app`, `admit`, `ingest` | Admission runs before body extraction; uploads and reads have independent limits. Only body reading has the upload deadline, so a timed-out commit isn't reported as an upload timeout. |
 | `src/db.rs`: `ingest_at` | Existing IDs use stored fingerprint rules; new reports pass current validation. Ledger, raw JSON, and all rollups commit together. |
-| `src/fingerprint.rs` | Versioned normalization is a compatibility contract. Known fields are normalized, unknown fields survive in v2, and object-key order is irrelevant. Don't derive old fingerprints from a changing serializer. |
+| `src/fingerprint.rs` | Normalizes known fields and preserves unknown fields for stable retry comparisons, independent of JSON object-key order. |
 | `src/db.rs`: `reconcile` | Require every raw payload, verify it against the ledger, stage derived rows, then replace the requested range in one transaction. Difference counts measure rows on both sides, not changed fields. |
 | `integration/stats-report-retry.js` | Persist payload and next attempt before network I/O. Retrying after a lost response or restart must send the same ID and contents. Only opted-in servers drain the queue. |
 

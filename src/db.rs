@@ -1,5 +1,5 @@
 use crate::{
-    fingerprint, migrations,
+    fingerprint,
     model::{Report, MAX_REPORT_BYTES, WINDOWS},
 };
 use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
@@ -59,7 +59,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-pub(crate) fn parse_report(payload: &str) -> Result<(Value, Report), Error> {
+fn parse_report(payload: &str) -> Result<(Value, Report), Error> {
     let value: Value = serde_json::from_str(payload)
         .map_err(|e| Error::Invalid(format!("invalid report: {e}")))?;
     let report: Report = serde_json::from_value(value.clone())
@@ -69,18 +69,17 @@ pub(crate) fn parse_report(payload: &str) -> Result<(Value, Report), Error> {
 
 // Prefixes are internal constants: "" for live tables or "temp.rebuild_" for staging.
 // Never pass request data as a SQL identifier.
-pub(crate) fn create_rollups(conn: &Connection, prefix: &str) -> Result<(), Error> {
+fn create_rollups(conn: &Connection, prefix: &str) -> Result<(), Error> {
     conn.execute_batch(&include_str!("rollups.sql").replace("$prefix", prefix))?;
     Ok(())
 }
 
-pub(crate) fn store_report(
+fn store_report(
     conn: &Connection,
     original: &Value,
     report: &Report,
     payload: &str,
     received_at: DateTime<Utc>,
-    version: i64,
 ) -> Result<(), Error> {
     let expires_at = received_at
         .checked_add_months(Months::new(6))
@@ -95,8 +94,8 @@ pub(crate) fn store_report(
             report.timestamp.date_naive().to_string(),
             report.timestamp.timestamp_millis(),
             received_at.timestamp_millis(),
-            version,
-            fingerprint::fingerprint(version, original, report)?
+            fingerprint::VERSION,
+            fingerprint::fingerprint(original, report)
         ],
     )?;
     conn.execute(
@@ -110,7 +109,7 @@ pub(crate) fn store_report(
     add_rollups(conn, report, "")
 }
 
-pub(crate) fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> Result<(), Error> {
+fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> Result<(), Error> {
     let day = report.timestamp.date_naive().to_string();
     if let Some(server_id) = &report.server_id {
         conn.execute(
@@ -167,19 +166,38 @@ pub(crate) fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> R
 impl Database {
     pub fn open(path: &str) -> Result<Self, Error> {
         let mut conn = Connection::open(path)?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > migrations::VERSION {
-            return Err(Error::Invalid(format!(
-                "database schema {version} is newer than supported schema {}",
-                migrations::VERSION
-            )));
-        }
+        const SCHEMA_VERSION: i64 = 3;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        match version {
+            SCHEMA_VERSION => {}
+            0 => {
+                let empty: bool =
+                    tx.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| {
+                        r.get(0)
+                    })?;
+                if !empty {
+                    return Err(Error::Invalid(
+                        "cannot initialize a nonempty unversioned database".into(),
+                    ));
+                }
+                tx.execute_batch(include_str!("schema.sql"))?;
+                create_rollups(&tx, "")?;
+                tx.execute_batch(include_str!("marketplace.sql"))?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            _ => {
+                return Err(Error::Invalid(format!(
+                    "unsupported database schema {version}; expected {SCHEMA_VERSION}"
+                )))
+            }
+        }
+        tx.commit()?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
                             PRAGMA secure_delete=ON;",
         )?;
-        migrations::migrate(&mut conn, version)?;
         Ok(Self { conn })
     }
 
@@ -200,7 +218,7 @@ impl Database {
             return Err(Error::Invalid("report exceeds 1 MiB".into()));
         }
         let (original, mut report) = parse_report(payload)?;
-        report.validate_stored().map_err(Error::Invalid)?;
+        report.validate().map_err(Error::Invalid)?;
         let generated = report.request_id.is_none();
         let id = report
             .request_id
@@ -217,7 +235,8 @@ impl Database {
             )
             .optional()?;
         if let Some((version, hash)) = previous {
-            if hash != fingerprint::fingerprint(version, &original, &report)? {
+            fingerprint::check_version(version)?;
+            if hash != fingerprint::fingerprint(&original, &report) {
                 return Err(Error::Conflict);
             }
             return Ok(IngestResult {
@@ -226,15 +245,7 @@ impl Database {
                 generated_request_id: false,
             });
         }
-        report.validate().map_err(Error::Invalid)?;
-        store_report(
-            &tx,
-            &original,
-            &report,
-            payload,
-            received_at,
-            fingerprint::CURRENT_VERSION,
-        )?;
+        store_report(&tx, &original, &report, payload, received_at)?;
         tx.commit()?;
         Ok(IngestResult {
             request_id: id,
@@ -311,7 +322,7 @@ impl Database {
                     ));
                 }
                 report.request_id = Some(id);
-                report.validate_stored().map_err(Error::Invalid)?;
+                report.validate().map_err(Error::Invalid)?;
                 if report.timestamp.date_naive().to_string() != row.get::<_, String>(4)?
                     || report.timestamp.timestamp_millis() != row.get::<_, i64>(5)?
                     || report.server_id != row.get::<_, Option<String>>(6)?
@@ -320,7 +331,8 @@ impl Database {
                         "stored payload metadata disagrees with ledger".into(),
                     ));
                 }
-                if fingerprint::fingerprint(version, &original, &report)? != hash {
+                fingerprint::check_version(version)?;
+                if fingerprint::fingerprint(&original, &report) != hash {
                     return Err(Error::Invalid(
                         "stored payload does not match its ledger fingerprint".into(),
                     ));
@@ -433,7 +445,9 @@ impl Database {
                 app["name"] = json!(name);
             }
         }
-        Ok(json!({"version":1,"window":window,"date":date,"apps":apps,"truncated":truncated,"namesResolved":!names.is_empty()}))
+        Ok(
+            json!({"version":1,"window":window,"date":date,"apps":apps,"truncated":truncated,"namesResolved":!names.is_empty()}),
+        )
     }
 }
 

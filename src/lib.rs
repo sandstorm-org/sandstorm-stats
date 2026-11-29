@@ -1,7 +1,6 @@
 pub mod db;
 mod fingerprint;
 mod marketplace;
-mod migrations;
 pub mod model;
 
 use axum::{
