@@ -296,7 +296,7 @@ async fn permissions_are_enforced_on_both_read_and_write_paths() {
             .0,
         StatusCode::OK
     );
-    for path in ["/api/v1/aggregate", "/api/v1/apps"] {
+    for path in ["/api/v1/aggregate", "/api/v1/apps", "/api/v1/versions"] {
         assert_eq!(
             request(router.clone(), "GET", path, "submit", String::new())
                 .await
@@ -592,5 +592,54 @@ fn marketplace_names_preserve_report_identity() {
     assert_eq!(db.apps("daily", date()).unwrap(), original);
     drop(db);
     drop(conn);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn version_adoption_counts_each_report_once_and_includes_unknown_versions() {
+    let mut db = Database::open(":memory:").unwrap();
+    let mut r = report(Some("known"));
+    r.sandstorm_build = Some(308);
+    r.update_channel = Some("none".into());
+    db.ingest(r.clone()).unwrap();
+    assert!(db.ingest(r).unwrap().duplicate);
+    db.ingest(report(Some("old"))).unwrap();
+    let groups = db.versions(date()).unwrap();
+    assert_eq!(
+        groups["versions"],
+        json!([
+            {"sandstormBuild":null,"updateChannel":null,"reports":1},
+            {"sandstormBuild":308,"updateChannel":"none","reports":1},
+        ])
+    );
+}
+
+#[test]
+fn version_adoption_upgrades_existing_reports_without_changing_retry_identity() {
+    let path = std::env::temp_dir().join(format!("stats-version-{}.sqlite3", uuid::Uuid::new_v4()));
+    let legacy = report(Some("before-upgrade"));
+    {
+        let mut db = Database::open(path.to_str().unwrap()).unwrap();
+        db.ingest(legacy.clone()).unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE reports DROP COLUMN sandstorm_build;
+                            ALTER TABLE reports DROP COLUMN update_channel;
+                            PRAGMA user_version=3;",
+        )
+        .unwrap();
+    }
+    {
+        let mut db = Database::open(path.to_str().unwrap()).unwrap();
+        assert!(db.ingest(legacy).unwrap().duplicate);
+        assert_eq!(
+            db.versions(date()).unwrap()["versions"],
+            json!([
+                {"sandstormBuild":null,"updateChannel":null,"reports":1}
+            ])
+        );
+    }
     std::fs::remove_file(path).unwrap();
 }

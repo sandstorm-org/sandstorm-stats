@@ -34,8 +34,6 @@ const metricNames = {
   activeUsers: 'Active users',
   activeGrains: 'Active grains',
   reports: 'Reports received',
-  reportingServers: 'Reporting servers',
-  reportsWithoutServerId: 'Reports without server ID',
   demoUsers: 'Demo users',
   appDemoUsers: 'App demo users',
 };
@@ -179,6 +177,35 @@ function drawChart() {
   );
   target.append(svg);
 }
+async function loadVersions() {
+  const date = $('version-date').value;
+  const rows = $('version-rows');
+  rows.replaceChildren();
+  if (!date) return;
+  try {
+    const { versions } = await api(`api/v1/versions?${new URLSearchParams({ date })}`);
+    if ($('version-date').value !== date) return;
+    rows.replaceChildren();
+    const total = versions.reduce((sum, group) => sum + group.reports, 0);
+    const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+    for (const group of versions) {
+      const row = document.createElement('tr');
+      const build = group.sandstormBuild;
+      let version = 'Not reported';
+      if (build === 0) version = 'Custom';
+      else if (build != null) version = `${Math.floor(build / 1000)}.${build % 1000}`;
+      cell(row, version);
+      cell(row, group.updateChannel ?? 'Not reported');
+      cell(row, format(group.reports));
+      cell(row, percent.format(group.reports / total));
+      rows.append(row);
+    }
+    if (!versions.length) emptyRow(rows, 'No reports for this date.', 4);
+  } catch (error) {
+    if ($('version-date').value === date) emptyRow(rows, error.message, 4);
+  }
+}
+
 async function loadApps() {
   const ticket = ++appsNumber;
   $('apps-status').textContent = 'Loading…';
@@ -218,11 +245,8 @@ async function loadApps() {
 }
 function renderSummary(latest) {
   $('snapshot-date').textContent = latest ? `${latest.date} UTC` : '';
-  $('server-coverage').textContent = latest
-    ? `${format(latest.stats.reportsWithoutServerId)} reports without a server ID on ${latest.date}; excluded from the server count.`
-    : '';
   $('cards').replaceChildren();
-  for (const key of ['reports', 'activeUsers', 'activeGrains', 'reportingServers']) {
+  for (const key of ['reports', 'activeUsers', 'activeGrains']) {
     const card = document.createElement('div');
     card.className = 'card';
     const label = document.createElement('div');
@@ -243,8 +267,6 @@ function renderDailyRows(series) {
     cell(row, p.date);
     for (const key of [
       'reports',
-      'reportingServers',
-      'reportsWithoutServerId',
       'activeUsers',
       'activeGrains',
       'demoUsers',
@@ -275,7 +297,9 @@ async function loadDashboard() {
     drawChart();
     $('app-date').max = to;
     $('app-date').value = latest ? latest.date : to;
-    await loadApps();
+    $('version-date').max = to;
+    $('version-date').value = $('app-date').value;
+    await Promise.all([loadApps(), loadVersions()]);
     if (ticket !== loadNumber) return;
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(
@@ -354,6 +378,7 @@ $('days').onchange = loadDashboard;
 window.addEventListener('resize', drawChart);
 $('metric').onchange = drawChart;
 $('app-date').onchange = loadApps;
+$('version-date').onchange = loadVersions;
 // Generated from integration/powerbox.capnp marketplaceQuery.
 const marketplaceQuery =
   'EA1QAQEAABEBF1EEAQH/x80lxnnjecgAQAMxCQIBAAH/aHR0cHM6Ly8DYXBwcy5zYW5kc3Rvcm0ub3JnL2FwcHMA';

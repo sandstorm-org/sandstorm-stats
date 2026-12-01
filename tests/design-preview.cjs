@@ -10,7 +10,7 @@ const days = Array.from({length:90}, (_,i)=> {
   const date = new Date(); date.setUTCDate(date.getUTCDate()-89+i);
   const users = Math.round(7200+i*58+Math.sin(i*.21)*600+Math.cos(i*.9)*180);
   return {date:date.toISOString().slice(0,10),stats:[37,38,66].includes(i)?null:{
-    reports:180+Math.floor(i*.7),reportingServers:180+Math.floor(i*.7),reportsWithoutServerId:0,
+    reports:180+Math.floor(i*.7),
     activeUsers:users,activeGrains:users*3,demoUsers:12,appDemoUsers:8,
   }};
 });
@@ -35,6 +35,7 @@ const apps = ['Etherpad','Wekan','Davros','Roundcube',null].map((name,i)=>({
         if(url.pathname==='/api/access')value={read:mode!=='reporter',submit:true};
         else if(url.pathname==='/api/marketplace')value={connected:true,canManage:true};
         else if(url.pathname==='/api/v1/aggregate')value={series:mode==='empty'?days.map(d=>({...d,stats:null})):days};
+        else if(url.pathname==='/api/v1/versions')value={versions:mode==='empty'?[]:[{sandstormBuild:308,updateChannel:'dev',reports:3},{reports:1}]};
         else if(url.pathname==='/api/v1/apps')value={apps:mode==='empty'?[]:apps,namesResolved:true};
         else return route.fulfill({status:404,body:'Not found'});
         return route.fulfill({headers,contentType:'application/json',body:JSON.stringify(value)});
@@ -53,6 +54,9 @@ const apps = ['Etherpad','Wekan','Davros','Roundcube',null].map((name,i)=>({
     await page.waitForFunction(()=>document.getElementById('status').textContent.startsWith('Updated'));
     assert(await page.locator('.desert').evaluate(img=>img.complete && img.naturalWidth>0),'desert background must load');
     assert.equal(await page.locator('#chart .series-area').count(),3,'missing dates must split the filled chart');
+    assert.equal(await page.locator('#version-rows td').first().innerText(), '0.308');
+    assert.match(await page.locator('#version-rows').innerText(), /75%/);
+    assert.match(await page.locator('#version-rows').innerText(), /Not reported/);
     await page.getByText('Private Package',{exact:false}).waitFor();
     await page.screenshot({path:path.join(output,'desert-desktop.png'),fullPage:true});
     await page.getByRole('button', {name: 'Switch to night mode'}).click();
@@ -71,8 +75,8 @@ const apps = ['Etherpad','Wekan','Davros','Roundcube',null].map((name,i)=>({
       assert.deepEqual(await page.locator('.series-dot title').allTextContents().then(titles => titles.map(t => t.slice(0, 10))), dates);
     }
     await page.locator('#window').selectOption('daily');
-    await page.locator('#metric').selectOption('reportingServers');
-    assert((await page.locator('#chart svg').getAttribute('aria-label')).startsWith('Reporting servers'));
+    await page.locator('#metric').selectOption('reports');
+    assert((await page.locator('#chart svg').getAttribute('aria-label')).startsWith('Reports received'));
     await page.locator('#metric').selectOption('activeUsers');
     await page.locator('.daily-values summary').click();
     assert.equal(await page.locator('#daily-rows tr').count(),90);

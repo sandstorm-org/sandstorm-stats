@@ -100,17 +100,14 @@
               <span id="snapshot-date"></span>
             </div>
             <div class="cards" id="cards"></div>
-            <div class="counting-notes">
-              <p class="note" id="server-coverage"></p>
-              <details class="methodology">
-                <summary>How totals are counted</summary>
-                <p>
-                  Totals sum reports received for each UTC date. Reporting servers counts distinct
-                  server IDs per day, regardless of activity window. Activity totals are not
-                  distinct people. Missing dates are gaps; the current day may be incomplete.
-                </p>
-              </details>
-            </div>
+            <details class="methodology">
+              <summary>How totals are counted</summary>
+              <p>
+                Each snapshot counts as one report on its UTC report date. Activity totals
+                sum the counts in those reports. Missing dates are gaps, and the current day
+                may be incomplete.
+              </p>
+            </details>
           </section>
 
           <section class="panel activity-panel">
@@ -122,7 +119,6 @@
                   <option value="activeUsers">Active users</option>
                   <option value="activeGrains">Active grains</option>
                   <option value="reports">Reports received</option>
-                  <option value="reportingServers">Reporting servers</option>
                   <option value="demoUsers">Demo users</option>
                   <option value="appDemoUsers">App demo users</option>
                 </select>
@@ -137,8 +133,6 @@
                     <tr>
                       <th>Date (UTC)</th>
                       <th>Reports</th>
-                      <th>Reporting servers</th>
-                      <th>Without server ID</th>
                       <th>Active users</th>
                       <th>Active grains</th>
                       <th>Demo users</th>
@@ -151,6 +145,24 @@
             </details>
           </section>
         </div>
+
+        <section class="panel app-panel">
+          <div class="section-heading">
+            <h2>Version adoption</h2>
+            <label class="compact">
+              Report date
+              <input id="version-date" type="date" />
+            </label>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Version adoption">
+            <table>
+              <thead>
+                <tr><th>Sandstorm version</th><th>Update channel</th><th>Reports</th><th>Share of reports</th></tr>
+              </thead>
+              <tbody id="version-rows"></tbody>
+            </table>
+          </div>
+        </section>
 
         <section class="panel app-panel">
           <div class="section-heading">

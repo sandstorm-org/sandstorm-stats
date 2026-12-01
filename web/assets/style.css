@@ -271,7 +271,7 @@ h1 {
 .card:first-child .value {
   color: var(--accent);
 }
-.counting-notes {
+.methodology {
   margin-top: 26px;
 }
 .note,
@@ -280,11 +280,6 @@ h1 {
 #marketplace-status {
   font-size: 14px;
   color: var(--muted);
-}
-.counting-notes .note {
-  margin: 0 0 12px;
-  max-width: 300px;
-  font-size: 13px;
 }
 .methodology p {
   margin: 12px 0 0;
@@ -456,8 +451,7 @@ td.app-id {
 }
 #apps-status:empty,
 #marketplace-status:empty,
-#connection-status:empty,
-#server-coverage:empty {
+#connection-status:empty {
   display: none;
 }
 #connections {
@@ -532,20 +526,11 @@ td.app-id {
     align-items: baseline;
   }
   .cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
   }
   .card .value {
     font-size: 32px;
-  }
-  .counting-notes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 24px;
-    align-items: baseline;
-  }
-  .counting-notes .note {
-    max-width: none;
   }
   .methodology {
     max-width: 560px;
@@ -594,7 +579,7 @@ td.app-id {
     gap: 8px;
     margin-bottom: 24px;
   }
-  .counting-notes {
+  .methodology {
     margin-top: 22px;
   }
   .section-heading {

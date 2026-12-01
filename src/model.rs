@@ -42,6 +42,10 @@ pub struct Report {
     // Preserve the original wire representation for reports without server identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandstorm_build: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<String>,
     pub timestamp: DateTime<Utc>,
     pub daily: Snapshot,
     pub weekly: Snapshot,
@@ -78,6 +82,11 @@ impl Report {
                 return Err(format!(
                     "{field} must be 1–128 ASCII letters, digits, or _-.:"
                 ));
+            }
+        }
+        if let Some(channel) = self.update_channel.as_deref() {
+            if !matches!(channel, "dev" | "beta" | "stable" | "none" | "custom") {
+                return Err("invalid updateChannel".into());
             }
         }
         if self.timestamp > Utc::now() + chrono::Duration::minutes(5)

@@ -86,8 +86,8 @@ fn store_report(
         .ok_or_else(|| Error::Invalid("receipt time out of range".into()))?;
     conn.execute(
         "INSERT INTO reports
-        (request_id,server_id,report_day,timestamp,received_at,fingerprint_version,fingerprint)
-        VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        (request_id,server_id,report_day,timestamp,received_at,fingerprint_version,fingerprint,sandstorm_build,update_channel)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         params![
             report.request_id,
             report.server_id,
@@ -95,7 +95,9 @@ fn store_report(
             report.timestamp.timestamp_millis(),
             received_at.timestamp_millis(),
             fingerprint::VERSION,
-            fingerprint::fingerprint(original, report)
+            fingerprint::fingerprint(original, report),
+            report.sandstorm_build,
+            report.update_channel,
         ],
     )?;
     conn.execute(
@@ -166,12 +168,12 @@ fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> Result<(), E
 impl Database {
     pub fn open(path: &str) -> Result<Self, Error> {
         let mut conn = Connection::open(path)?;
-        const SCHEMA_VERSION: i64 = 3;
+        const SCHEMA_VERSION: i64 = 4;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
-            SCHEMA_VERSION => {}
+            3 | SCHEMA_VERSION => {}
             0 => {
                 let empty: bool =
                     tx.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| {
@@ -185,13 +187,19 @@ impl Database {
                 tx.execute_batch(include_str!("schema.sql"))?;
                 create_rollups(&tx, "")?;
                 tx.execute_batch(include_str!("marketplace.sql"))?;
-                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             _ => {
                 return Err(Error::Invalid(format!(
                     "unsupported database schema {version}; expected {SCHEMA_VERSION}"
                 )))
             }
+        }
+        if version < SCHEMA_VERSION {
+            tx.execute_batch(
+                "ALTER TABLE reports ADD COLUMN sandstorm_build INTEGER CHECK(sandstorm_build BETWEEN 0 AND 4294967295);
+                              ALTER TABLE reports ADD COLUMN update_channel TEXT;",
+            )?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
         conn.execute_batch(
@@ -415,6 +423,25 @@ impl Database {
             day += Duration::days(1);
         }
         Ok(json!({"version":1,"window":window,"from":from,"to":to,"series":series}))
+    }
+
+    pub fn versions(&self, date: NaiveDate) -> Result<Value, Error> {
+        validate_range("daily", date, date)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT sandstorm_build, update_channel, COUNT(*) AS reports
+             FROM reports WHERE report_day=?1 GROUP BY sandstorm_build, update_channel
+             ORDER BY reports DESC, sandstorm_build, update_channel",
+        )?;
+        let groups = stmt
+            .query_map([date.to_string()], |r| {
+                Ok(json!({
+                    "sandstormBuild": r.get::<_, Option<u32>>(0)?,
+                    "updateChannel": r.get::<_, Option<String>>(1)?,
+                    "reports": r.get::<_, i64>(2)?,
+                }))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(json!({"date": date, "versions": groups}))
     }
 
     pub fn apps(&self, window: &str, date: NaiveDate) -> Result<Value, Error> {

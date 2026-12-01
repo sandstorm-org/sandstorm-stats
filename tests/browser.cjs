@@ -44,7 +44,7 @@ async function verify(page, grain) {
       'test-app-a':{grains:users*multiplier,owners:users,sharedUsers:Math.round(users/3)},
       'test-app-b':{grains:users*multiplier,owners:Math.round(users/2),deleted:2}
     }});
-    last={serverId:`server-${prefix}`,requestId:`${prefix}-${day}`,timestamp:timestamp.toISOString(),daily:snapshot(1),weekly:snapshot(3),monthly:snapshot(6),forever:snapshot(10)};
+    last={requestId:`${prefix}-${day}`,timestamp:timestamp.toISOString(),daily:snapshot(1),weekly:snapshot(3),monthly:snapshot(6),forever:snapshot(10)};
     assert.equal((await call(reporter,'/data',last)).status,201);
   }
   assert.equal((await call(reporter,'/data',last)).body.duplicate,true);
@@ -54,15 +54,14 @@ async function verify(page, grain) {
   assert.equal((await call(reader,'/data',last)).status,403,'reader write denied');
   const aggregate=await call(reader,'/api/v1/aggregate?window=daily');
   assert.equal(aggregate.status,200);
-  assert(aggregate.body.series.some(row=>row.stats?.reportingServers===1 && row.stats.reportsWithoutServerId===0));
+  assert(aggregate.body.series.some(row=>row.stats?.reports===1 && row.stats.reportsWithoutServerId===1));
   assert(aggregate.body.series.some(row=>row.stats?.activeUsers===last.daily.activeUsers));
   await grain.locator('#connections-close').click();
   await grain.locator('#refresh').click();
   await grain.waitForFunction(()=>document.getElementById('status').textContent.startsWith('Updated'));
   assert.equal(await grain.locator('#chart svg').count(),1);
-  assert((await grain.locator('#server-coverage').innerText()).startsWith('0 reports without'));
-  await grain.locator('#metric').selectOption('reportingServers');
-  assert((await grain.locator('#chart svg').getAttribute('aria-label')).startsWith('Reporting servers'));
+  await grain.locator('#metric').selectOption('reports');
+  assert((await grain.locator('#chart svg').getAttribute('aria-label')).startsWith('Reports received'));
   await grain.locator('#metric').selectOption('activeUsers');
   assert.equal(await grain.locator('#app-rows tr').count(),2);
   await grain.locator('#window').selectOption('monthly');

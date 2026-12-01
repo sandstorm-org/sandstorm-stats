@@ -113,6 +113,7 @@ pub fn app(db: Database, web_root: impl AsRef<std::path::Path>) -> Router {
         .route("/data", post(ingest))
         .route("/api/v1/aggregate", get(aggregate))
         .route("/api/v1/apps", get(apps))
+        .route("/api/v1/versions", get(versions))
         .route(
             "/api/marketplace",
             get(marketplace::status)
@@ -310,4 +311,14 @@ async fn apps(
         })
         .await?,
     ))
+}
+
+async fn versions(
+    State(db): State<Store>,
+    headers: HeaderMap,
+    Query(q): Query<AppQuery>,
+) -> Result<Json<Value>> {
+    require(&headers, "read")?;
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    Ok(Json(with_db(db, move |db| db.versions(date)).await?))
 }

@@ -34,7 +34,7 @@ Open **Connect → Create reporter token**. Copy the webkey from the offer. The 
 
 The existing sender in Sandstorm's `shell/imports/server/stats-server.js` posts once daily around 10:00 UTC, after stats reporting is enabled by its administrator. The sender patch in this repository targets the planned production collector on Oasis using its public Reporter token. To submit to your own collector, substitute its reporter endpoint and token.
 
-`integration/request-id.patch` adds a random ID before the sender saves its report locally and a persistent `statsReportQueue` outbox. Opted-in reports are queued with their exact payload, including `serverAge`. Initial sends are jittered over one minute; a single worker checks every 30 seconds. Network errors, 408, 429, and server errors retry with exponential backoff/jitter (up to an hour), respecting Retry-After up to 24 hours. Restarts preserve pending reports. Disabling reporting pauses delivery. Other 4xx responses mark reports failed and retain them for diagnosis; after correcting the cause, an administrator can reset their `failed` flag and `nextAttempt` in Mongo. No historical reports are automatically backfilled. Keep that same report and ID for any retry; a freshly generated ID is a new report. Senders may also include a persistent, opaque `serverId`. The collector does not infer identity from IP addresses.
+The sender saves a random `requestId` with each snapshot and reuses it for retries. It keeps up to 14 pending report references, drops the oldest when full, and retries on the next daily run. After queuing the daily snapshot, the sender waits a random interval of up to 15 minutes before attempting delivery. Disabling reporting clears the queue. The sender omits `serverId`, so its snapshots contribute to report counts and all activity totals. Only senders that supply a stable `serverId` contribute to the distinct-server count.
 
 ```sh
 curl "${COLLECTOR_WEBKEY%%#*}" \
@@ -68,6 +68,8 @@ Accepted JSON follows the sender's shape:
 }
 ```
 
+Official builds send a `sandstormBuild` as an integer, for example `308` (displayed as **0.308**). Unofficial builds send `0` (displayed as **Custom**). The optional `updateChannel` is `dev`, `beta`, `stable`, `none` (updates disabled), or `custom`. The dashboard shows the percentage of daily reports for each combination, including reports missing either field in the denominator.
+
 Each `apps` object maps an app ID to optional `grains`, `owners`, `sharedUsers`, `appDemoUsers`, `deleted`, and `demoed` counters. Missing app counters mean zero. Unknown fields are retained in the original JSON, but do not affect aggregates. Optional `serverId`, `plans`, `computeTime`, `serverAge`, and optional `totalCharges` are retained locally but are not exported. Raw reports have no HTTP read endpoint.
 
 - New reports return **201** with `requestId`, `duplicate: false`, and `generatedRequestId`.
@@ -85,6 +87,7 @@ For API access, open **Connect → Create reader token** and use the bearer toke
 | Endpoint | Parameters | Response |
 | --- | --- | --- |
 | `GET /api/v1/aggregate` | `window`, `from`, `to` | Ordered daily series of aggregate counters |
+| `GET /api/v1/versions` | `date` | Report counts grouped by Sandstorm version and update channel for one UTC date |
 | `GET /api/v1/apps` | `window`, `date` | App totals for one report date, descending by grains |
 
 Windows: `daily` (default), `weekly`, `monthly`, `forever`. Dates use `YYYY-MM-DD`, UTC. Aggregate range endpoints are inclusive; the default is the last 30 days through today. Ranges are limited to 366 days. Apps defaults to today and returns up to 1,000 rows, with `truncated: true` if more exist.
@@ -150,7 +153,7 @@ The tests cover role isolation, ID conflicts and retries, missing IDs, invalid i
 
 ## Database schema and maintenance
 
-New databases are initialized transactionally at schema version 3. The collector reopens that version directly and rejects unsupported versions and nonempty unversioned databases.
+Schema version 4 adds nullable version and update-channel columns to the report ledger. Existing schema-3 databases upgrade transactionally. The collector reopens version 4 directly and rejects unsupported versions and nonempty unversioned databases.
 
 | Table | Key | Purpose / retention |
 | --- | --- | --- |

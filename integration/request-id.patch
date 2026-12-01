@@ -1,33 +1,67 @@
+diff --git a/shell/imports/server/admin-server.js b/shell/imports/server/admin-server.js
+index 59b9f4ad0..61c10e55f 100644
+--- a/shell/imports/server/admin-server.js
++++ b/shell/imports/server/admin-server.js
+@@ -123,7 +123,9 @@ Meteor.methods({
+     check(name, String);
+     check(value, Match.OneOf(null, String, Date, Boolean));
+ 
+-    await globalDb.collections.settings.upsertAsync({ _id: name }, { $set: { value: value } });
++    const update = { $set: { value } };
++    if (name === "reportStats" && value !== true) update.$unset = { pendingReports: "" };
++    await globalDb.collections.settings.upsertAsync({ _id: name }, update);
+   },
+ 
+   async saveOrganizationSettings(token, params) {
+diff --git a/shell/imports/server/stats-report-retry.js b/shell/imports/server/stats-report-retry.js
+new file mode 100644
+index 000000000..882ad4e69
+--- /dev/null
++++ b/shell/imports/server/stats-report-retry.js
+@@ -0,0 +1,21 @@
++// Called once per daily report, on the recording replica.
++export async function sendPendingReports({ settings, activityStats }, post) {
++  const enabled = { _id: "reportStats", value: true };
++  const setting = await settings.findOneAsync(enabled);
++  for (const id of setting?.pendingReports || []) {
++    const report = await activityStats.findOneAsync(id, { fields: { _id: 0, serverId: 0 } });
++    if (!await settings.findOneAsync({ ...enabled, pendingReports: id })) return;
++
++    if (report) {
++      try {
++        const { data } = await post(report);
++        if (data?.requestId !== report.requestId) throw new Error("Unexpected acknowledgement");
++      } catch (error) {
++        console.error("Stats report delivery failed:", id, error.message);
++        continue;
++      }
++    }
++
++    await settings.updateAsync(enabled, { $pull: { pendingReports: id } });
++  }
++}
+diff --git a/shell/imports/server/stats-server.js b/shell/imports/server/stats-server.js
+index 5115d1b00..e06ac4381 100644
 --- a/shell/imports/server/stats-server.js
 +++ b/shell/imports/server/stats-server.js
-@@ -22,6 +22,7 @@
- 
+@@ -23,6 +23,12 @@ import { Router } from "meteor/vlasky:galvanized-iron-router";
  import { globalDb } from "/imports/db-deprecated";
  import { httpCallAsync } from "/imports/server/http-helpers";
-+import { createStatsReporter } from "/imports/server/stats-report-retry";
- import { getTotalCharges } from "/imports/blackrock-payments/server/payments-server";
  
++import { sendPendingReports } from "/imports/server/stats-report-retry";
++
++const STATS_COLLECTOR_URL = "https://api-0b4662b1cc55f9fcc89c6a095344e2b9.oasis.sandstorm.org/data";
++const STATS_COLLECTOR_TOKEN = "aMffUlDZH30CKrFIkQNmGDr6ADLPqv3pBS0-E163HzA";
++
++const MAX_REPORT_DELAY_MS = 15 * 60 * 1000;
  const DAY_MS = 24 * 60 * 60 * 1000;
-@@ -175,18 +176,22 @@
+ 
+ if (Mongo.Collection.prototype.aggregate) {
+@@ -174,18 +180,19 @@ async function computeStats(since) {
    };
  }
  
-+const statsReportQueue = new Mongo.Collection("statsReportQueue");
-+const statsReporter = createStatsReporter({
-+  queue: statsReportQueue,
-+  enabled: async () => (await globalDb.collections.settings.findOneAsync({ _id: "reportStats" }))?.value === true,
-+  post: record => httpCallAsync("POST", "https://api-0b4662b1cc55f9fcc89c6a095344e2b9.oasis.sandstorm.org/data", {
-+    ssrfSafeDb: globalDb,
-+    timeout: 30000,
-+    data: record,
-+    headers: {
-+      Authorization: "Bearer aMffUlDZH30CKrFIkQNmGDr6ADLPqv3pBS0-E163HzA",
-+      "Content-Type": "application/json",
-+    },
-+  }),
-+});
-+
- async function recordStats() {
+-async function recordStats() {
 -  const postStats = async function (record) {
 -    await httpCallAsync("POST", "https://alpha-api.sandstorm.io/data", {
 -      ssrfSafeDb: globalDb,
@@ -38,92 +72,80 @@
 -      },
 -    });
 -  };
--
++function postStats(record) {
++  return httpCallAsync("POST", STATS_COLLECTOR_URL, {
++    ssrfSafeDb: globalDb,
++    timeout: 30000,
++    data: record,
++    headers: {
++      Authorization: `Bearer ${STATS_COLLECTOR_TOKEN}`,
++      "Content-Type": "application/json",
++    },
++  });
++}
+ 
++async function recordStats() {
    const now = new Date();
  
    const planStats = countBy(
-@@ -195,6 +200,7 @@
+@@ -193,7 +200,17 @@ async function recordStats() {
+                              { fields: { plan: 1 } }).fetchAsync(),
      "plan");
  
++  const age = 1 + await globalDb.collections.activityStats.find().countAsync();
++  const build = Meteor.settings.public.build;
++  const channel = process.env.SANDSTORM_UPDATE_CHANNEL;
    const record = {
++    // Custom build stamps and channel names can identify an installation.
++    // Sandstorm reserves build 0 for unofficial builds.
++    sandstormBuild: typeof build === "number" ? build : build ? 0 : undefined,
++    updateChannel: ["dev", "beta", "stable", "none"].includes(channel) ? channel
++                                                                      : channel ? "custom" : undefined,
 +    requestId: Random.id(22),
++    serverAge: age,
      timestamp: now,
      daily: await computeStats(new Date(now.getTime() - DAY_MS)),
      weekly: await computeStats(new Date(now.getTime() - 7 * DAY_MS)),
-@@ -223,7 +229,7 @@
+@@ -206,13 +223,7 @@ async function recordStats() {
+     record.totalCharges = await globalThis.BlackrockPayments.getTotalCharges();
+   }
+ 
+-  await globalDb.collections.activityStats.insertAsync(record);
+-  const age = await globalDb.collections.activityStats.find().countAsync();
+-  // The stats page which the user agreed we can send actually displays the whole history
+-  // of the server, but we're only sending stats from the last day. Let's also throw in the
+-  // length of said history. This is still strictly less information than what the user said
+-  // we're allowed to send.
+-  record.serverAge = age;
++  const reportId = await globalDb.collections.activityStats.insertAsync(record);
+ 
+   if (age > 3) {
+     const reportSetting = await globalDb.collections.settings.findOneAsync({ _id: "reportStats" });
+@@ -222,7 +233,13 @@ async function recordStats() {
        await globalDb.sendAdminNotification("reportStats", "/admin/stats");
        await globalDb.collections.settings.insertAsync({ _id: "reportStats", value: "unset" });
      } else if (reportSetting.value === true) {
 -      await postStats(record);
-+      await statsReporter.enqueue(record);
++      // Queue references to the local history only while reporting is enabled.
++      await globalDb.collections.settings.updateAsync({ _id: "reportStats", value: true }, {
++        $push: { pendingReports: { $each: [reportId], $slice: -14 } },
++      });
++      // Spread daily uploads across servers after the snapshot is safely queued.
++      await new Promise(resolve => Meteor.setTimeout(resolve, Math.random() * MAX_REPORT_DELAY_MS));
++      await sendPendingReports(globalDb.collections, postStats);
      }
    }
  }
-@@ -246,6 +252,11 @@
-   }, DAY_MS - (Date.now() - 10 * 60 * 60 * 1000) % DAY_MS);
+diff --git a/src/sandstorm/run-bundle.c++ b/src/sandstorm/run-bundle.c++
+index 420856a75..34f6cada6 100644
+--- a/src/sandstorm/run-bundle.c++
++++ b/src/sandstorm/run-bundle.c++
+@@ -2863,6 +2863,8 @@ private:
+   }
  
-   Meteor.startup(async function () {
-+    const retryReports = () => statsReporter.drain().catch(() => {
-+      console.error("Stats report queue processing failed; will retry");
-+    });
-+    Meteor.setInterval(retryReports, 30000);
-+    retryReports();
-     const token = await globalDb.collections.statsTokens.findOneAsync({});
-     if (!token) {
-       await globalDb.collections.statsTokens.removeAsync({});
---- /dev/null
-+++ b/shell/imports/server/stats-report-retry.js
-@@ -0,0 +1,53 @@
-+// Persistent outbox for opted-in stats reports. Payloads and IDs never change on retry.
-+export function createStatsReporter({ queue, post, enabled, now = Date.now, random = Math.random,
-+                                      log = message => console.error(message) }) {
-+  let running = false;
-+  return {
-+    async enqueue(report) {
-+      // Freeze the exact wire representation, including serverAge, before the first attempt.
-+      const payload = JSON.parse(JSON.stringify(report));
-+      if (!payload.requestId) throw new Error("stats report requires a requestId");
-+      await queue.insertAsync({ _id: payload.requestId, payload, attempts: 0,
-+        nextAttempt: new Date(now() + random() * 60000) });
-+    },
-+    async drain() {
-+      if (running) return;
-+      running = true;
-+      try {
-+        for (let i = 0; i < 10; i++) {
-+          if (!await enabled()) return;
-+          const item = await queue.findOneAsync({ failed: { $ne: true },
-+            nextAttempt: { $lte: new Date(now()) } }, { sort: { nextAttempt: 1 } });
-+          if (!item) return;
-+          const attempts = item.attempts + 1;
-+          const delay = Math.min(3600000, 30000 * 2 ** Math.min(attempts - 1, 7) * (0.5 + random()));
-+          // Persist the next attempt before network I/O so restarts don't cause a tight loop.
-+          await queue.updateAsync(item._id, { $set: { attempts, nextAttempt: new Date(now() + delay) } });
-+          try {
-+            await post(item.payload);
-+            await queue.removeAsync(item._id);
-+          } catch (error) {
-+            const status = error.response?.statusCode;
-+            if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
-+              // Keep rejected reports for diagnosis without retrying an invalid payload forever.
-+              await queue.updateAsync(item._id, { $set: { failed: true, status } });
-+              log(`Stats report ${item._id} rejected (${status}); retained in statsReportQueue`);
-+              continue;
-+            }
-+            const retryAfter = error.response?.headers?.["retry-after"];
-+            const seconds = Number(retryAfter);
-+            const requested = retryAfter == null ? NaN :
-+              Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - now();
-+            if (Number.isFinite(requested) && requested > delay) {
-+              await queue.updateAsync(item._id, { $set: {
-+                nextAttempt: new Date(now() + Math.min(requested, 86400000)) } });
-+            }
-+            log(`Stats report ${item._id} deferred (${status || "network error"})`);
-+          }
-+        }
-+      } finally {
-+        running = false;
-+      }
-+    },
-+  };
-+}
+   void setupShellEnvironment(const Config& config, kj::StringPtr sandstormHome = nullptr) {
++    KJ_SYSCALL(setenv("SANDSTORM_UPDATE_CHANNEL",
++        config.updateChannel == nullptr ? "none" : config.updateChannel.cStr(), true));
+     kj::String authPrefix;
+     kj::String authSuffix;
+     auto passwordFile = kj::str(sandstormHome, "/var/mongo/passwd");

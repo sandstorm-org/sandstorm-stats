@@ -44,7 +44,7 @@ async function verify(page) {
   const defaultRole=await mint({none:null});
   const snapshot={activeUsers:3,activeGrains:5,demoUsers:0,appDemoUsers:0,apps:{audit:{grains:5}}};
   const report={requestId:prefix,serverId:prefix,timestamp:new Date().toISOString(),daily:snapshot,weekly:snapshot,monthly:snapshot,forever:snapshot};
-  const readPaths=['/api/v1/aggregate','/api/v1/apps'];
+  const readPaths=['/api/v1/aggregate','/api/v1/apps','/api/v1/versions'];
   assert.deepEqual((await call(reader.token,'/api/access')).value,{read:true,submit:false});
   assert.deepEqual((await call(reporter.token,'/api/access')).value,{read:false,submit:true});
   assert.deepEqual((await call(none.token,'/api/access')).value,{read:false,submit:false});
