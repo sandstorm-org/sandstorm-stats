@@ -7,19 +7,16 @@ function setTheme(theme) {
   themeToggle.setAttribute('aria-label', label);
   themeToggle.title = label;
 }
-try {
-  setTheme(localStorage.getItem('theme') === 'night' ? 'night' : 'day');
-} catch {
-  setTheme('day');
+const darkPreference = window.matchMedia('(prefers-color-scheme: dark)');
+function applyBrowserTheme() {
+  setTheme(darkPreference.matches ? 'night' : 'day');
 }
+applyBrowserTheme();
+darkPreference.addEventListener('change', applyBrowserTheme);
 themeToggle.onclick = () => {
+  darkPreference.removeEventListener('change', applyBrowserTheme);
   const theme = document.documentElement.dataset.theme === 'day' ? 'night' : 'day';
   setTheme(theme);
-  try {
-    localStorage.setItem('theme', theme);
-  } catch {
-    /* Storage can be unavailable in an iframe. */
-  }
 };
 const format = new Intl.NumberFormat().format;
 const compactNumber = new Intl.NumberFormat(undefined, {

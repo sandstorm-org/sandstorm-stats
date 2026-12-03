@@ -59,9 +59,15 @@ const apps = ['Etherpad','Wekan','Davros','Roundcube',null].map((name,i)=>({
     assert.match(await page.locator('#version-rows').innerText(), /Not reported/);
     await page.getByText('Private Package',{exact:false}).waitFor();
     await page.screenshot({path:path.join(output,'desert-desktop.png'),fullPage:true});
-    await page.getByRole('button', {name: 'Switch to night mode'}).click();
-    await page.reload();
+    await page.emulateMedia({colorScheme: 'dark'});
     await page.getByRole('button', {name: 'Switch to day mode'}).click();
+    await page.emulateMedia({colorScheme: 'light'});
+    await page.emulateMedia({colorScheme: 'dark'});
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'day');
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'night');
+    await page.emulateMedia({colorScheme: 'light'});
+    await page.getByRole('button', {name: 'Switch to night mode'}).waitFor();
     await page.locator('#window').selectOption('weekly');
     const weeklyDates = days.filter((row, i) => row.stats &&
       !days.slice(i + 1, i + 1 + (7 - new Date(row.date).getUTCDay()) % 7).some(next => next.stats));
