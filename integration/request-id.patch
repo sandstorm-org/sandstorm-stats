@@ -15,16 +15,20 @@ index 59b9f4ad0..61c10e55f 100644
    async saveOrganizationSettings(token, params) {
 diff --git a/shell/imports/server/stats-report-retry.js b/shell/imports/server/stats-report-retry.js
 new file mode 100644
-index 000000000..882ad4e69
+index 000000000..9c3d5c99b
 --- /dev/null
 +++ b/shell/imports/server/stats-report-retry.js
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,25 @@
 +// Called once per daily report, on the recording replica.
 +export async function sendPendingReports({ settings, activityStats }, post) {
 +  const enabled = { _id: "reportStats", value: true };
 +  const setting = await settings.findOneAsync(enabled);
 +  for (const id of setting?.pendingReports || []) {
-+    const report = await activityStats.findOneAsync(id, { fields: { _id: 0, serverId: 0 } });
++    const report = await activityStats.findOneAsync(id, { fields: {
++      _id: 0, requestId: 1, timestamp: 1, sandstormBuild: 1, updateChannel: 1,
++      daily: 1, weekly: 1, monthly: 1, forever: 1,
++      serverAge: 1, computeTime: 1, plans: 1, totalCharges: 1,
++    } });
 +    if (!await settings.findOneAsync({ ...enabled, pendingReports: id })) return;
 +
 +    if (report) {

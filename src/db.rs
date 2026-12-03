@@ -86,11 +86,10 @@ fn store_report(
         .ok_or_else(|| Error::Invalid("receipt time out of range".into()))?;
     conn.execute(
         "INSERT INTO reports
-        (request_id,server_id,report_day,timestamp,received_at,fingerprint_version,fingerprint,sandstorm_build,update_channel)
-        VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        (request_id,report_day,timestamp,received_at,fingerprint_version,fingerprint,sandstorm_build,update_channel)
+        VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
         params![
             report.request_id,
-            report.server_id,
             report.timestamp.date_naive().to_string(),
             report.timestamp.timestamp_millis(),
             received_at.timestamp_millis(),
@@ -113,15 +112,6 @@ fn store_report(
 
 fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> Result<(), Error> {
     let day = report.timestamp.date_naive().to_string();
-    if let Some(server_id) = &report.server_id {
-        conn.execute(
-            &format!(
-                "INSERT INTO {prefix}reporting_servers (day, server_id, reports) VALUES (?1,?2,1)
-            ON CONFLICT(day,server_id) DO UPDATE SET reports=reports+1"
-            ),
-            params![day, server_id],
-        )?;
-    }
     let mut app_statement = conn.prepare_cached(&format!(
         "INSERT INTO {prefix}apps
             (day, window, app_id, reports, grains, owners, shared, demos, deleted, demoed)
@@ -165,15 +155,59 @@ fn add_rollups(conn: &Connection, report: &Report, prefix: &str) -> Result<(), E
     Ok(())
 }
 
+fn upgrade_reports(tx: &Connection, version: i64) -> Result<(), Error> {
+    tx.execute_batch(
+        &include_str!("reports.sql").replace("CREATE TABLE reports", "CREATE TABLE new_reports"),
+    )?;
+    let columns = "id,request_id,report_day,timestamp,received_at,fingerprint_version,fingerprint";
+    let version_columns = if version == 4 {
+        ",sandstorm_build,update_channel"
+    } else {
+        ""
+    };
+    tx.execute_batch(&format!(
+        "INSERT INTO new_reports ({columns}{version_columns})
+         SELECT {columns}{version_columns} FROM reports;"
+    ))?;
+    // Refresh hashes where the original payload is still available. Expired
+    // rows retain their request IDs and reject reuse of those IDs.
+    {
+        let mut payloads = tx.prepare(
+            "SELECT r.id,r.request_id,p.payload FROM reports r
+             JOIN raw_reports p ON p.report_id=r.id",
+        )?;
+        let mut update =
+            tx.prepare("UPDATE new_reports SET fingerprint_version=?1,fingerprint=?2 WHERE id=?3")?;
+        let mut rows = payloads.query([])?;
+        while let Some(row) = rows.next()? {
+            let (original, mut report) = parse_report(&row.get::<_, String>(2)?)?;
+            report.request_id = Some(row.get(1)?);
+            update.execute(params![
+                fingerprint::VERSION,
+                fingerprint::fingerprint(&original, &report),
+                row.get::<_, i64>(0)?
+            ])?;
+        }
+    }
+    tx.execute_batch(
+        "DROP TABLE reports;
+         ALTER TABLE new_reports RENAME TO reports;
+         DROP TABLE reporting_servers;",
+    )?;
+    Ok(())
+}
+
 impl Database {
     pub fn open(path: &str) -> Result<Self, Error> {
         let mut conn = Connection::open(path)?;
-        const SCHEMA_VERSION: i64 = 4;
+        const SCHEMA_VERSION: i64 = 5;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.pragma_update(None, "foreign_keys", false)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
-            3 | SCHEMA_VERSION => {}
+            3 | 4 => upgrade_reports(&tx, version)?,
+            SCHEMA_VERSION => {}
             0 => {
                 let empty: bool =
                     tx.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| {
@@ -184,6 +218,7 @@ impl Database {
                         "cannot initialize a nonempty unversioned database".into(),
                     ));
                 }
+                tx.execute_batch(include_str!("reports.sql"))?;
                 tx.execute_batch(include_str!("schema.sql"))?;
                 create_rollups(&tx, "")?;
                 tx.execute_batch(include_str!("marketplace.sql"))?;
@@ -195,10 +230,7 @@ impl Database {
             }
         }
         if version < SCHEMA_VERSION {
-            tx.execute_batch(
-                "ALTER TABLE reports ADD COLUMN sandstorm_build INTEGER CHECK(sandstorm_build BETWEEN 0 AND 4294967295);
-                              ALTER TABLE reports ADD COLUMN update_channel TEXT;",
-            )?;
+            tx.execute_batch("CREATE INDEX reports_day ON reports(report_day)")?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
@@ -243,8 +275,9 @@ impl Database {
             )
             .optional()?;
         if let Some((version, hash)) = previous {
-            fingerprint::check_version(version)?;
-            if hash != fingerprint::fingerprint(&original, &report) {
+            if version != fingerprint::VERSION
+                || hash != fingerprint::fingerprint(&original, &report)
+            {
                 return Err(Error::Conflict);
             }
             return Ok(IngestResult {
@@ -309,7 +342,7 @@ impl Database {
         create_rollups(&tx, "temp.rebuild_")?;
         {
             let mut stmt = tx.prepare(
-                "SELECT r.request_id,r.fingerprint_version,r.fingerprint,p.payload,r.report_day,r.timestamp,r.server_id
+                "SELECT r.request_id,r.fingerprint_version,r.fingerprint,p.payload,r.report_day,r.timestamp
                 FROM reports r JOIN raw_reports p ON p.report_id=r.id
                 WHERE r.report_day BETWEEN ?1 AND ?2 ORDER BY r.id",
             )?;
@@ -333,14 +366,14 @@ impl Database {
                 report.validate().map_err(Error::Invalid)?;
                 if report.timestamp.date_naive().to_string() != row.get::<_, String>(4)?
                     || report.timestamp.timestamp_millis() != row.get::<_, i64>(5)?
-                    || report.server_id != row.get::<_, Option<String>>(6)?
                 {
                     return Err(Error::Invalid(
                         "stored payload metadata disagrees with ledger".into(),
                     ));
                 }
-                fingerprint::check_version(version)?;
-                if fingerprint::fingerprint(&original, &report) != hash {
+                if version != fingerprint::VERSION
+                    || fingerprint::fingerprint(&original, &report) != hash
+                {
                     return Err(Error::Invalid(
                         "stored payload does not match its ledger fingerprint".into(),
                     ));
@@ -349,7 +382,7 @@ impl Database {
             }
         }
         let mut differences = std::collections::BTreeMap::new();
-        for table in ["totals", "apps", "reporting_servers"] {
+        for table in ["totals", "apps"] {
             let current = format!("SELECT * FROM main.{table} WHERE day BETWEEN ?1 AND ?2");
             let rebuilt = format!("SELECT * FROM temp.rebuild_{table}");
             // Count rows present on either side but not the other. A changed row
@@ -390,14 +423,8 @@ impl Database {
     pub fn aggregate(&self, window: &str, from: NaiveDate, to: NaiveDate) -> Result<Value, Error> {
         validate_range(window, from, to)?;
         let mut stmt = self.conn.prepare(
-            "WITH servers AS (
-                SELECT day, COUNT(*) AS distinct_servers, SUM(reports) AS identified_reports
-                FROM reporting_servers WHERE day BETWEEN ?1 AND ?2 GROUP BY day
-            )
-            SELECT t.day,t.reports,t.users,t.grains,t.demos,t.app_demos,
-                   COALESCE(s.distinct_servers,0), t.reports-COALESCE(s.identified_reports,0)
-            FROM totals t LEFT JOIN servers s ON s.day=t.day
-            WHERE t.day BETWEEN ?1 AND ?2 AND t.window=?3 ORDER BY t.day",
+            "SELECT day,reports,users,grains,demos,app_demos FROM totals
+             WHERE day BETWEEN ?1 AND ?2 AND window=?3 ORDER BY day",
         )?;
         let rows = stmt
             .query_map(params![from.to_string(), to.to_string(), window], |r| {
@@ -409,8 +436,6 @@ impl Database {
                         "activeGrains": r.get::<_, i64>(3)?,
                         "demoUsers": r.get::<_, i64>(4)?,
                         "appDemoUsers": r.get::<_, i64>(5)?,
-                        "reportingServers": r.get::<_, i64>(6)?,
-                        "reportsWithoutServerId": r.get::<_, i64>(7)?,
                     }),
                 ))
             })?

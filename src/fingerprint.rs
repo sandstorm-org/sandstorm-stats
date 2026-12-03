@@ -1,20 +1,9 @@
 //! Normalize report contents before hashing so equivalent JSON can be retried.
-use crate::{db::Error, model::Report};
+use crate::model::Report;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-// Stored in the schema-3 ledger.
-pub const VERSION: i64 = 2;
-
-pub fn check_version(version: i64) -> Result<(), Error> {
-    if version == VERSION {
-        Ok(())
-    } else {
-        Err(Error::Invalid(format!(
-            "unsupported fingerprint version {version}"
-        )))
-    }
-}
+pub const VERSION: i64 = 3;
 
 pub fn fingerprint(original: &Value, report: &Report) -> Vec<u8> {
     let mut normalized = original.clone();
@@ -25,7 +14,6 @@ pub fn fingerprint(original: &Value, report: &Report) -> Vec<u8> {
 fn normalized_fields(r: &Report) -> Value {
     let mut value = json!({
         "requestId": r.request_id,
-        "serverId": r.server_id,
         "timestamp": r.timestamp.to_rfc3339(),
         "serverAge": r.server_age,
         "computeTime": r.compute_time,

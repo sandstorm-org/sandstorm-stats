@@ -34,7 +34,7 @@ Open **Connect → Create reporter token**. Copy the webkey from the offer. The 
 
 The existing sender in Sandstorm's `shell/imports/server/stats-server.js` posts once daily around 10:00 UTC, after stats reporting is enabled by its administrator. The sender patch in this repository targets the planned production collector on Oasis using its public Reporter token. To submit to your own collector, substitute its reporter endpoint and token.
 
-The sender saves a random `requestId` with each snapshot and reuses it for retries. It keeps up to 14 pending report references, drops the oldest when full, and retries on the next daily run. After queuing the daily snapshot, the sender waits a random interval of up to 15 minutes before attempting delivery. Disabling reporting clears the queue. The sender omits `serverId`, so its snapshots contribute to report counts and all activity totals. Only senders that supply a stable `serverId` contribute to the distinct-server count.
+The sender saves a random `requestId` with each snapshot and reuses it for retries. It keeps up to 14 pending report references, drops the oldest when full, and retries on the next daily run. After queuing the daily snapshot, the sender waits a random interval of up to 15 minutes before attempting delivery. Disabling reporting clears the queue.
 
 ```sh
 curl "${COLLECTOR_WEBKEY%%#*}" \
@@ -56,7 +56,6 @@ Accepted JSON follows the sender's shape:
 ```json
 {
   "requestId": "unique-id-for-this-report",
-  "serverId": "optional-stable-server-id",
   "timestamp": "2026-01-02T10:00:00.000Z",
   "daily": {"activeUsers": 3, "activeGrains": 7, "demoUsers": 0, "appDemoUsers": 0, "apps": {}},
   "weekly": {"activeUsers": 8, "activeGrains": 12, "demoUsers": 0, "appDemoUsers": 0, "apps": {}},
@@ -70,12 +69,11 @@ Accepted JSON follows the sender's shape:
 
 Official builds send a `sandstormBuild` as an integer, for example `308` (displayed as **0.308**). Unofficial builds send `0` (displayed as **Custom**). The optional `updateChannel` is `dev`, `beta`, `stable`, `none` (updates disabled), or `custom`. The dashboard shows the percentage of daily reports for each combination, including reports missing either field in the denominator.
 
-Each `apps` object maps an app ID to optional `grains`, `owners`, `sharedUsers`, `appDemoUsers`, `deleted`, and `demoed` counters. Missing app counters mean zero. Unknown fields are retained in the original JSON, but do not affect aggregates. Optional `serverId`, `plans`, `computeTime`, `serverAge`, and optional `totalCharges` are retained locally but are not exported. Raw reports have no HTTP read endpoint.
+Each `apps` object maps an app ID to optional `grains`, `owners`, `sharedUsers`, `appDemoUsers`, `deleted`, and `demoed` counters. Missing app counters mean zero. Unknown fields are retained in the original JSON, but do not affect aggregates. `plans`, `computeTime`, `serverAge`, and optional `totalCharges` are retained locally but are not exported. Raw reports have no HTTP read endpoint.
 
 - New reports return **201** with `requestId`, `duplicate: false`, and `generatedRequestId`.
 - An identical report with the same ID returns **200**, `duplicate: true`; no totals change. Equality uses a versioned SHA-256 fingerprint of normalized known fields plus unknown fields; JSON whitespace and object-key order do not matter.
 - Different data under an existing ID returns **409**; the original remains unchanged.
-- Missing or null `serverId` remains absent; no server ID is generated. If supplied, it must be stable across reports from the same server and follow the same character/length rules as `requestId`. It identifies distinct reporting servers per UTC date; deduplication still uses `requestId`, and changing `serverId` on a retry returns **409**.
 - Missing or null `requestId` generates a random UUID. Each such submission counts separately. The returned ID can be included in subsequent retries.
 - Invalid reports return **400**; missing permission returns **403**; bodies over 1 MiB return **413**.
 - Counts must be nonnegative integers at most one billion. Each window allows up to 1,000 app entries. Timestamps are RFC 3339, normalized to UTC, between 1970 and five minutes in the future. IDs are 1–128 ASCII letters, digits, or `_-.:`.
@@ -100,12 +98,12 @@ Windows: `daily` (default), `weekly`, `monthly`, `forever`. Dates use `YYYY-MM-D
   "to": "2026-01-02",
   "series": [
     {"date": "2026-01-01", "stats": null},
-    {"date": "2026-01-02", "stats": {"reports": 1, "reportingServers": 1, "reportsWithoutServerId": 0, "activeUsers": 3, "activeGrains": 7, "demoUsers": 0, "appDemoUsers": 0}}
+    {"date": "2026-01-02", "stats": {"reports": 1, "activeUsers": 3, "activeGrains": 7, "demoUsers": 0, "appDemoUsers": 0}}
   ]
 }
 ```
 
-The date is the sender's report date, not receipt time. Late reports update their historical bucket. Windows are **snapshots**: never add overlapping daily/weekly/monthly/lifetime values together or interpret the sum across dates as distinct users. Missing days are `null`, not measured zero. The current day is partial. **Reporting servers** counts distinct supplied `serverId` values per report date. `reportsWithoutServerId` counts reports excluded from that distinct-server count. These coverage metrics describe the report date, independent of the activity window. Two different requests from the same server count as two reports and contribute activity twice, but count as one reporting server that day. Do not sum daily server counts to get distinct servers over a longer period. Missing-server tracking is not implemented. Counts of users or owners can overlap between servers or apps. Aggregate access is not a statistical anonymity guarantee, particularly with few reporters.
+The date is the sender's report date, not receipt time. Late reports update their historical bucket. Windows are **snapshots**: never add overlapping daily/weekly/monthly/lifetime values together or interpret the sum across dates as distinct users. Missing days are `null`, not measured zero. The current day is partial. Each new report contributes its activity totals to that date. Counts of users or owners can overlap between servers or apps. Aggregate access is not a statistical anonymity guarantee, particularly with few reporters.
 
 ## Capabilities for other Sandstorm apps
 
@@ -136,9 +134,9 @@ The browser integration was checked against the live index: names resolved, a fo
 
 ## Storage and scale
 
-Ingestion inserts the report and increments per-date/per-window, per-app, and per-server rollups in one SQLite transaction. The unique request ID index makes retries cheap. Indexed aggregate reads depend on requested days and app cardinality rather than the number of raw reports. A single connection serializes operations; requests await its async mutex before starting a blocking worker. Uploads and reads each have a separate 16-request limit; excess requests receive 503 and `Retry-After: 1`. Upload permissions are checked before buffering and uploads have a 10-second body deadline (408 on timeout). Senders should retry with backoff/jitter and the same request ID. Deploy the included sender patch for automatic retries. WAL and full synchronous commits keep reports durable. At 5,000 daily reporters, average input is only about 0.06 reports/second, though the shared 10:00 UTC schedule can cause a burst.
+Ingestion inserts the report and increments the activity and app totals for each date and window in one SQLite transaction. The unique request ID index makes retries cheap. Indexed aggregate reads depend on requested days and app cardinality rather than the number of raw reports. A single connection serializes operations; requests await its async mutex before starting a blocking worker. Uploads and reads each have a separate 16-request limit; excess requests receive 503 and `Retry-After: 1`. Upload permissions are checked before buffering and uploads have a 10-second body deadline (408 on timeout). Senders should retry with backoff/jitter and the same request ID. Deploy the included sender patch for automatic retries. WAL and full synchronous commits keep reports durable. At 5,000 daily reporters, average input is only about 0.06 reports/second, though the shared 10:00 UTC schedule can cause a burst.
 
-Raw JSON is retained for **six calendar months from receipt**, with month-end dates clamped (August 31 expires February 28 or 29). Cleanup starts in the background at server startup and runs hourly while the grain is running, releasing database access after each batch of at most 256 payloads; a suspended grain cleans up on its next start. Expired payloads can therefore remain until the next cleanup. Retries do not extend retention. Deduplication fingerprints, report metadata (including supplied server IDs), and aggregate history remain indefinitely. Late reports are retained for six months after arrival, regardless of report date. Raw storage stabilizes with input volume, but the ledger and aggregates continue growing. SQLite reuses deleted pages; cleanup does not automatically shrink the database file. Secure-delete is enabled, but retention is not a promise of erasing old backups or every WAL/filesystem copy.
+Raw JSON is retained for **six calendar months from receipt**, with month-end dates clamped (August 31 expires February 28 or 29). Cleanup starts in the background at server startup and runs hourly while the grain is running, releasing database access after each batch of at most 256 payloads; a suspended grain cleans up on its next start. Expired payloads can therefore remain until the next cleanup. Retries do not extend retention. Deduplication fingerprints, report metadata, and aggregate history remain indefinitely. Late reports are retained for six months after arrival, regardless of report date. Raw storage stabilizes with input volume, but the ledger and aggregates continue growing. SQLite reuses deleted pages; cleanup does not automatically shrink the database file. Secure-delete is enabled, but retention is not a promise of erasing old backups or every WAL/filesystem copy.
 
 ## Checks
 
@@ -153,18 +151,17 @@ The tests cover role isolation, ID conflicts and retries, missing IDs, invalid i
 
 ## Database schema and maintenance
 
-Schema version 4 adds nullable version and update-channel columns to the report ledger. Existing schema-3 databases upgrade transactionally. The collector reopens version 4 directly and rejects unsupported versions and nonempty unversioned databases.
+Existing schema-3 and schema-4 databases upgrade transactionally. The upgrade recalculates fingerprints from retained payloads. If a payload expired before the upgrade, reusing its request ID returns **409**. The collector reopens version 5 directly and rejects unsupported versions and nonempty unversioned databases.
 
 | Table | Key | Purpose / retention |
 | --- | --- | --- |
-| `reports` | integer `id`; unique non-null `request_id` | Optional `server_id`, UTC `report_day`, report and receipt timestamps in Unix milliseconds, fingerprint version and 32-byte SHA-256; permanent |
+| `reports` | integer `id`; unique non-null `request_id` | UTC `report_day`, report and receipt timestamps in Unix milliseconds, fingerprint version and 32-byte SHA-256; permanent |
 | `raw_reports` | `report_id`, foreign key to `reports.id` | Original JSON and indexed expiry timestamp; six months |
 | `totals` | `(day, window)` | Report count and summed activity counters; permanent |
 | `apps` | `(day, window, app_id)` | Per-app report counts and summed counters; permanent |
-| `reporting_servers` | `(day, server_id)` | Number of identified reports, allowing distinct-server and unidentified-report counts; permanent |
 | `marketplace` | singleton `id = 1` | Durable capability token, cached ID/name map, last successful refresh time; cleared on disconnect |
 
-All tables are STRICT, with non-null keys and checks for valid dates, windows and nonnegative counters. Rollups use WITHOUT ROWID composite keys. Ledger indexes cover request ID and report date. Exact definitions are in [src/schema.sql](src/schema.sql) and [src/rollups.sql](src/rollups.sql).
+All tables are STRICT, with non-null keys and checks for valid dates, windows and nonnegative counters. Rollups use WITHOUT ROWID composite keys. Ledger indexes cover request ID and report date. Exact definitions are in [src/reports.sql](src/reports.sql), [src/schema.sql](src/schema.sql), and [src/rollups.sql](src/rollups.sql).
 
 Administrative commands run against `STATS_DB` (default `/var/stats.sqlite3`) inside the grain/VM:
 
@@ -174,9 +171,9 @@ sandstorm-stats rebuild 2026-10-01 2026-10-31
 sandstorm-stats prune
 ```
 
-`check` compares all three derived tables against retained raw reports and exits nonzero for differences. `rebuild` atomically replaces that date range. Both verify fingerprints and refuse any range with missing raw reports, including a partially expired day. Ranges are inclusive and limited to 366 days; these operations take the SQLite writer lock, so schedule large rebuilds during quiet periods. These are administrative CLI operations, not capability endpoints. Arguments and date ranges are validated before opening the database. CLI commands never implicitly prune raw reports; `prune` reports its actual deletion count.
+`check` compares both derived tables against retained raw reports and exits nonzero for differences. `rebuild` atomically replaces that date range. Both verify fingerprints and refuse any range with missing raw reports, including a partially expired day. Ranges are inclusive and limited to 366 days; these operations take the SQLite writer lock, so schedule large rebuilds during quiet periods. These are administrative CLI operations, not capability endpoints. Arguments and date ranges are validated before opening the database. CLI commands never implicitly prune raw reports; `prune` reports its actual deletion count.
 
-After expiration, old aggregates cannot be recomputed from this database. They remain usable, but new metrics cannot be backfilled beyond retained raw history. Request IDs remain the deduplication boundary: two different request IDs from one server on the same day still contribute twice to activity sums, while counting as one reporting server.
+After expiration, old aggregates cannot be recomputed from this database. They remain usable, but new metrics cannot be backfilled beyond retained raw history. Request IDs remain the deduplication boundary: two different request IDs from one server on the same day still contribute twice to activity sums across all four windows.
 
 The VM regression scripts `tests/smoke.py` and `tests/uploads.py` accept the release binary path. They cover maintenance side effects, accurate pruning counts, early upload authorization, independent read capacity, and upload deadlines. `tests/bench_ingest.py` measures serial local HTTP ingestion against fresh on-disk databases; it is not an aged-database or concurrent-load benchmark.
 

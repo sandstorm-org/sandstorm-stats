@@ -3,7 +3,11 @@ export async function sendPendingReports({ settings, activityStats }, post) {
   const enabled = { _id: "reportStats", value: true };
   const setting = await settings.findOneAsync(enabled);
   for (const id of setting?.pendingReports || []) {
-    const report = await activityStats.findOneAsync(id, { fields: { _id: 0, serverId: 0 } });
+    const report = await activityStats.findOneAsync(id, { fields: {
+      _id: 0, requestId: 1, timestamp: 1, sandstormBuild: 1, updateChannel: 1,
+      daily: 1, weekly: 1, monthly: 1, forever: 1,
+      serverAge: 1, computeTime: 1, plans: 1, totalCharges: 1,
+    } });
     if (!await settings.findOneAsync({ ...enabled, pendingReports: id })) return;
 
     if (report) {

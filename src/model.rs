@@ -39,9 +39,6 @@ pub struct Snapshot {
 pub struct Report {
     #[serde(default)]
     pub request_id: Option<String>,
-    // Preserve the original wire representation for reports without server identity.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandstorm_build: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,20 +65,14 @@ impl Report {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (field, id) in [
-            ("requestId", &self.request_id),
-            ("serverId", &self.server_id),
-        ] {
-            let Some(id) = id else { continue };
+        if let Some(id) = &self.request_id {
             if id.is_empty()
                 || id.len() > 128
                 || !id
                     .bytes()
                     .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c))
             {
-                return Err(format!(
-                    "{field} must be 1–128 ASCII letters, digits, or _-.:"
-                ));
+                return Err("requestId must be 1–128 ASCII letters, digits, or _-.:".into());
             }
         }
         if let Some(channel) = self.update_channel.as_deref() {

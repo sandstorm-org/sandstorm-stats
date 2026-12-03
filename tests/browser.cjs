@@ -54,7 +54,7 @@ async function verify(page, grain) {
   assert.equal((await call(reader,'/data',last)).status,403,'reader write denied');
   const aggregate=await call(reader,'/api/v1/aggregate?window=daily');
   assert.equal(aggregate.status,200);
-  assert(aggregate.body.series.some(row=>row.stats?.reports===1 && row.stats.reportsWithoutServerId===1));
+  assert(aggregate.body.series.some(row=>row.stats?.reports===1));
   assert(aggregate.body.series.some(row=>row.stats?.activeUsers===last.daily.activeUsers));
   await grain.locator('#connections-close').click();
   await grain.locator('#refresh').click();

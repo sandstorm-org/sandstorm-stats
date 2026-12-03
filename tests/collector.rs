@@ -56,75 +56,6 @@ fn absent_ids_are_unique_and_all_windows_roll_up_independently() {
     assert_eq!(db.apps("daily", date()).unwrap()["apps"][0]["owners"], 9);
 }
 #[test]
-fn server_ids_count_distinct_servers_per_day_without_changing_deduplication() {
-    let mut db = Database::open(":memory:").unwrap();
-    let mut first = report(Some("first"));
-    first.server_id = Some("server-one".into());
-    db.ingest(first.clone()).unwrap();
-    assert!(db.ingest(first.clone()).unwrap().duplicate);
-    let mut second = first.clone();
-    second.request_id = Some("second".into());
-    db.ingest(second).unwrap();
-    db.ingest(report(Some("anonymous"))).unwrap();
-    assert_eq!(totals(&db)["reports"], 3);
-    assert_eq!(totals(&db)["reportingServers"], 1);
-    assert_eq!(totals(&db)["reportsWithoutServerId"], 1);
-    assert_eq!(totals(&db)["activeUsers"], 9);
-    let mut other = first.clone();
-    other.request_id = Some("other".into());
-    other.server_id = Some("server-two".into());
-    db.ingest(other).unwrap();
-    assert_eq!(totals(&db)["reportingServers"], 2);
-    let mut next_day = first.clone();
-    next_day.request_id = Some("next-day".into());
-    next_day.timestamp += chrono::Duration::days(1);
-    db.ingest(next_day).unwrap();
-    let series = db
-        .aggregate("monthly", date(), date().succ_opt().unwrap())
-        .unwrap();
-    assert_eq!(series["series"][0]["stats"]["reportingServers"], 2);
-    assert_eq!(series["series"][1]["stats"]["reportingServers"], 1);
-    assert!(!series.to_string().contains("server-one"));
-    assert!(!db
-        .apps("daily", date())
-        .unwrap()
-        .to_string()
-        .contains("server-one"));
-    first.server_id = Some("changed".into());
-    assert!(matches!(db.ingest(first), Err(Error::Conflict)));
-    assert_eq!(totals(&db)["reportingServers"], 2);
-}
-
-#[test]
-fn optional_server_ids_preserve_retries_and_validate_input() {
-    let mut db = Database::open(":memory:").unwrap();
-    let without_id = report(Some("no-server-id"));
-    let json = serde_json::to_value(&without_id).unwrap();
-    assert!(json.get("serverId").is_none());
-    db.ingest(without_id).unwrap();
-    let mut explicit_null = json;
-    explicit_null["serverId"] = Value::Null;
-    assert!(
-        db.ingest(serde_json::from_value(explicit_null).unwrap())
-            .unwrap()
-            .duplicate
-    );
-    assert_eq!(totals(&db)["reportingServers"], 0);
-    assert_eq!(totals(&db)["reportsWithoutServerId"], 1);
-    for invalid in [
-        "".to_string(),
-        "a".repeat(129),
-        "with space".into(),
-        "☃".into(),
-    ] {
-        let mut r = report(Some("invalid"));
-        r.server_id = Some(invalid);
-        assert!(matches!(db.ingest(r), Err(Error::Invalid(_))));
-    }
-    assert_eq!(totals(&db)["reports"], 1);
-}
-
-#[test]
 fn bad_reports_leave_no_partial_writes_and_gaps_stay_null() {
     let mut db = Database::open(":memory:").unwrap();
     let mut invalid = report(Some("invalid"));
@@ -155,7 +86,6 @@ fn survives_reopen_and_utc_dates_are_normalized() {
     {
         let mut db = Database::open(path.to_str().unwrap()).unwrap();
         let mut r = report(Some("persist"));
-        r.server_id = Some("persistent-server".into());
         r.timestamp = chrono::DateTime::parse_from_rfc3339("2026-01-01T23:00:00-11:00")
             .unwrap()
             .into();
@@ -164,21 +94,6 @@ fn survives_reopen_and_utc_dates_are_normalized() {
     {
         let db = Database::open(path.to_str().unwrap()).unwrap();
         assert_eq!(totals(&db)["reports"], 1);
-        assert_eq!(totals(&db)["reportingServers"], 1);
-    }
-    {
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        let payload: String = conn
-            .query_row(
-                "SELECT payload FROM reports JOIN raw_reports ON report_id=reports.id WHERE request_id='persist'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&payload).unwrap()["serverId"],
-            "persistent-server"
-        );
     }
     std::fs::remove_file(path).unwrap();
 }
@@ -615,24 +530,41 @@ fn version_adoption_counts_each_report_once_and_includes_unknown_versions() {
 }
 
 #[test]
-fn version_adoption_upgrades_existing_reports_without_changing_retry_identity() {
+fn upgrade_preserves_retained_reports_and_expired_history() {
     let path = std::env::temp_dir().join(format!("stats-version-{}.sqlite3", uuid::Uuid::new_v4()));
     let legacy = report(Some("before-upgrade"));
     {
         let mut db = Database::open(path.to_str().unwrap()).unwrap();
+        let mut expired = report(Some("expired"));
+        expired.timestamp -= chrono::Duration::days(1);
+        db.ingest(expired).unwrap();
         db.ingest(legacy.clone()).unwrap();
     }
     {
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(
             "ALTER TABLE reports DROP COLUMN sandstorm_build;
-                            ALTER TABLE reports DROP COLUMN update_channel;
-                            PRAGMA user_version=3;",
+             ALTER TABLE reports DROP COLUMN update_channel;
+             CREATE TABLE reporting_servers(day TEXT);
+             UPDATE reports SET fingerprint_version=2, fingerprint=zeroblob(32);
+             DELETE FROM raw_reports WHERE report_id=(SELECT id FROM reports WHERE request_id='expired');
+             PRAGMA user_version=3;",
         )
         .unwrap();
     }
     {
         let mut db = Database::open(path.to_str().unwrap()).unwrap();
+        assert!(db.reconcile(date(), date(), false).unwrap().matches);
+        let yesterday = date().pred_opt().unwrap();
+        assert_eq!(
+            db.aggregate("daily", yesterday, yesterday).unwrap()["series"][0]["stats"]
+                ["activeUsers"],
+            3
+        );
+        assert!(matches!(
+            db.ingest(report(Some("expired"))),
+            Err(Error::Conflict)
+        ));
         assert!(db.ingest(legacy).unwrap().duplicate);
         assert_eq!(
             db.versions(date()).unwrap()["versions"],

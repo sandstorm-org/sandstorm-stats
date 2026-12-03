@@ -21,7 +21,7 @@ const pkgdef :Spk.PackageDefinition = (
         pgpSignature = embed "author-signature.pgp"
       ),
       pgpKeyring = embed "author-keyring.pgp",
-      description = (defaultText = "Collect anonymous activity reports from Sandstorm servers and explore aggregate counts of users, grains, and reporting servers, along with app usage over time. Reports are stored locally in SQLite, with six months of raw history. Separate permissions let servers submit reports and other apps read aggregates."),
+      description = (defaultText = "Collect anonymous activity reports from Sandstorm servers and explore aggregate counts of reports, users, and grains, along with app usage over time. Reports are stored locally in SQLite, with six months of raw history. Separate permissions let servers submit reports and other apps read aggregates."),
       changeLog = (defaultText = "0.1.5 updates marketplace app name resolution to use apps.sandstorm.org."),
       screenshots = [
         (width = 1936, height = 1100, png = embed "screenshot.png"),

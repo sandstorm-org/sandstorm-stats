@@ -39,7 +39,7 @@ for count in (20, 100, 1000):
                           daily=snapshot, weekly=snapshot, monthly=snapshot, forever=snapshot)
             samples = []
             for n in range(105):
-                report.update(requestId=f'request-{n}', serverId=f'server-{n}')
+                report.update(requestId=f'request-{n}')
                 body = json.dumps(report).encode()
                 start = time.perf_counter()
                 connection.request('POST', '/data', body=body,
